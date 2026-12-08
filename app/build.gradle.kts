@@ -35,13 +35,16 @@ android {
             if (propsFile.exists()) {
                 propsFile.inputStream().use { props.load(it) }
             }
-            val keystoreFile = file(releaseKeystoreFilePath)
+            val keystoreFile = rootProject.file(releaseKeystoreFilePath)
             if (keystoreFile.exists()) {
                 create("release") {
                     storeFile = keystoreFile
                     storePassword = props.getProperty("storePassword") ?: System.getenv("FASTKEYBOARD_KEYSTORE_PASSWORD")
                     keyAlias = props.getProperty("keyAlias") ?: System.getenv("FASTKEYBOARD_KEY_ALIAS")
                     keyPassword = props.getProperty("keyPassword") ?: System.getenv("FASTKEYBOARD_KEY_PASSWORD")
+                    enableV1Signing = true
+                    enableV2Signing = true
+                    enableV3Signing = true
                 }
             }
         }
