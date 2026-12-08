@@ -1,16 +1,21 @@
 package com.fastkeyboard.ime.input
 
+import android.content.ClipDescription
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
+import android.net.Uri
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.fastkeyboard.core.input.CursorController
 import com.fastkeyboard.core.input.InputController
 import com.fastkeyboard.core.model.EditorActionType
 
 /**
- * Fast-Path bridge to Android InputConnection with surrogate-pair safety
- * and resilient error handling against disconnected host editors.
+ * Fast-Path bridge to Android InputConnection with surrogate-pair safety,
+ * rich-content (GIF) commitContent support, and resilient error handling.
  */
 class AndroidInputController(
     private val serviceProvider: () -> InputMethodService
@@ -53,7 +58,6 @@ class AndroidInputController(
                 return@runCatching true
             }
 
-            // Read ahead enough UTF-16 chars to avoid splitting surrogate pairs (e.g., emojis).
             val before = ic.getTextBeforeCursor(codePoints * 2 + 2, 0)
             if (before.isNullOrEmpty()) {
                 return@runCatching ic.deleteSurroundingText(1, 0)
@@ -101,9 +105,36 @@ class AndroidInputController(
         }.getOrDefault(false)
     }
 
+    override fun commitContentUri(uriString: String, mimeType: String, description: String): Boolean {
+        val service = serviceProvider()
+        val ic = service.currentInputConnection ?: return false
+        val editorInfo = service.currentInputEditorInfo ?: return false
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            if (!editorInfo.packageName.isNullOrBlank()) {
+                service.grantUriPermission(
+                    editorInfo.packageName,
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val contentInfo = InputContentInfoCompat(
+                uri,
+                ClipDescription(description, arrayOf(mimeType)),
+                null
+            )
+            InputConnectionCompat.commitContent(
+                ic,
+                editorInfo,
+                contentInfo,
+                InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                null
+            )
+        }.getOrDefault(false)
+    }
+
     override fun moveHorizontal(deltaSteps: Int): Boolean {
         if (deltaSteps == 0) return true
-        val ic = currentConnection ?: return false
         val keyCode = if (deltaSteps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         val count = kotlin.math.abs(deltaSteps)
         return runCatching {

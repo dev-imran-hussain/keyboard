@@ -2,6 +2,7 @@ package com.fastkeyboard.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
@@ -68,9 +70,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.fastkeyboard.core.model.BuiltInThemes
 import com.fastkeyboard.core.model.KeyboardProfile
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LocalGifItem
 import com.fastkeyboard.core.model.TypingPreferences
+import com.fastkeyboard.data.clipboard.ClipboardRepository
+import com.fastkeyboard.data.clipboard.InMemoryClipboardRepository
 import com.fastkeyboard.data.preferences.InMemorySettingsRepository
 import com.fastkeyboard.data.preferences.SettingsRepository
+import com.fastkeyboard.data.productivity.InMemoryQuickContactRepository
+import com.fastkeyboard.data.productivity.InMemoryShortcutRepository
+import com.fastkeyboard.data.productivity.InMemorySnippetRepository
+import com.fastkeyboard.data.productivity.LocalGifRepository
+import com.fastkeyboard.data.productivity.QuickContactRepository
+import com.fastkeyboard.data.productivity.ShortcutRepository
+import com.fastkeyboard.data.productivity.SnippetRepository
 import com.fastkeyboard.data.profiles.ProfileRepository
 import com.fastkeyboard.data.themes.InMemoryThemeRepository
 import com.fastkeyboard.data.themes.ThemeRepository
@@ -78,6 +90,7 @@ import com.fastkeyboard.language.LanguagePackRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 
 interface SettingsDependenciesProvider {
     fun provideSettingsDependencies(): SettingsDependencies
@@ -86,18 +99,24 @@ interface SettingsDependenciesProvider {
 data class SettingsDependencies(
     val settingsRepository: SettingsRepository,
     val themeRepository: ThemeRepository,
-    val profileRepository: ProfileRepository
+    val profileRepository: ProfileRepository,
+    val clipboardRepository: ClipboardRepository,
+    val snippetRepository: SnippetRepository,
+    val shortcutRepository: ShortcutRepository,
+    val quickContactRepository: QuickContactRepository,
+    val localGifRepository: LocalGifRepository
 )
 
 private enum class SettingsTab(val label: String) {
     HOME("Home"),
     THEMES("Themes"),
     LANGUAGES("Languages"),
+    TOOLS("Tools"),
     TYPING("Profiles")
 }
 
 /**
- * Companion Settings, Theme Gallery, Profile Manager, and Live Keyboard Preview app.
+ * Companion Settings, Theme Gallery, Productivity Manager, Profile Manager, and Live Preview app.
  */
 class SettingsActivity : ComponentActivity() {
 
@@ -109,10 +128,10 @@ class SettingsActivity : ComponentActivity() {
             ?.provideSettingsDependencies()
             ?: fallbackDependencies()
 
-        val initialTab = if (intent?.getStringExtra("extra_start_tab") == "themes") {
-            SettingsTab.THEMES
-        } else {
-            SettingsTab.HOME
+        val initialTab = when (intent?.getStringExtra("extra_start_tab")) {
+            "themes" -> SettingsTab.THEMES
+            "productivity" -> SettingsTab.TOOLS
+            else -> SettingsTab.HOME
         }
 
         setContent {
@@ -128,6 +147,17 @@ class SettingsActivity : ComponentActivity() {
     private fun fallbackDependencies(): SettingsDependencies {
         val settingsRepo = InMemorySettingsRepository()
         val themeRepo = InMemoryThemeRepository()
+        val snippetRepo = InMemorySnippetRepository()
+        val shortcutRepo = InMemoryShortcutRepository()
+        val contactRepo = InMemoryQuickContactRepository()
+        val clipRepo = InMemoryClipboardRepository(settingsRepo)
+        val gifRepo = object : LocalGifRepository {
+            override val gifs: StateFlow<List<LocalGifItem>> = MutableStateFlow(emptyList())
+            override suspend fun importGif(sourceUri: Uri, customName: String?) =
+                Result.failure<LocalGifItem>(UnsupportedOperationException())
+            override suspend fun deleteGif(id: Long) = Unit
+            override fun resolveGifFile(relativePath: String): File? = null
+        }
         val profileRepo = object : ProfileRepository {
             override val profiles: StateFlow<List<KeyboardProfile>> = MutableStateFlow(
                 listOf(
@@ -150,7 +180,16 @@ class SettingsActivity : ComponentActivity() {
             override suspend fun updateCurrentProfileFromSettings() = Result.success(Unit)
             override suspend fun deleteProfile(profileId: Long) = Unit
         }
-        return SettingsDependencies(settingsRepo, themeRepo, profileRepo)
+        return SettingsDependencies(
+            settingsRepository = settingsRepo,
+            themeRepository = themeRepo,
+            profileRepository = profileRepo,
+            clipboardRepository = clipRepo,
+            snippetRepository = snippetRepo,
+            shortcutRepository = shortcutRepo,
+            quickContactRepository = contactRepo,
+            localGifRepository = gifRepo
+        )
     }
 }
 
@@ -178,6 +217,7 @@ private fun FastKeyboardSettingsApp(
                         SettingsTab.HOME -> "FastKeyboard"
                         SettingsTab.THEMES -> "Theme Gallery"
                         SettingsTab.LANGUAGES -> "Languages & Hinglish"
+                        SettingsTab.TOOLS -> "Productivity Tools"
                         SettingsTab.TYPING -> "Profiles & Typing"
                     }
                     Text(title)
@@ -203,7 +243,13 @@ private fun FastKeyboardSettingsApp(
                     selected = activeTab == SettingsTab.LANGUAGES,
                     onClick = { activeTab = SettingsTab.LANGUAGES },
                     icon = { Icon(Icons.Default.Language, contentDescription = null) },
-                    label = { Text("Languages") }
+                    label = { Text("Lang") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == SettingsTab.TOOLS,
+                    onClick = { activeTab = SettingsTab.TOOLS },
+                    icon = { Icon(Icons.Default.Build, contentDescription = null) },
+                    label = { Text("Tools") }
                 )
                 NavigationBarItem(
                     selected = activeTab == SettingsTab.TYPING,
@@ -233,6 +279,15 @@ private fun FastKeyboardSettingsApp(
                 )
                 SettingsTab.LANGUAGES -> LanguagesTabScreen(
                     settingsRepository = deps.settingsRepository
+                )
+                SettingsTab.TOOLS -> ProductivityManagersScreen(
+                    settingsRepository = deps.settingsRepository,
+                    clipboardRepository = deps.clipboardRepository,
+                    snippetRepository = deps.snippetRepository,
+                    shortcutRepository = deps.shortcutRepository,
+                    quickContactRepository = deps.quickContactRepository,
+                    localGifRepository = deps.localGifRepository,
+                    onShowMessage = showMessage
                 )
                 SettingsTab.TYPING -> ProfilesAndTypingScreen(
                     settingsRepository = deps.settingsRepository,
@@ -345,7 +400,7 @@ private fun HomeAndPreviewScreen(
                     value = sandboxText,
                     onValueChange = { sandboxText = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Standard / Search sandbox (try EN, HI, Hinglish)") },
+                    label = { Text("Standard / Search sandbox (try EN, HI, Hinglish, Tools)") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     minLines = 2
                 )
@@ -353,7 +408,7 @@ private fun HomeAndPreviewScreen(
                     value = passwordTestText,
                     onValueChange = { passwordTestText = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Password field sandbox (popups & suggestions suppressed)") },
+                    label = { Text("Password field sandbox (popups & clipboard paused)") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,

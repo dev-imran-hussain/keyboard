@@ -35,7 +35,7 @@ class KeyboardLayoutManager {
             }
             KeyboardMode.SYMBOLS_PAGE_1 -> buildSymbolsPage1Rows(editorAction, activeLanguage)
             KeyboardMode.SYMBOLS_PAGE_2 -> buildSymbolsPage2Rows(editorAction, activeLanguage)
-            KeyboardMode.NUMBER_PAD -> buildSymbolsPage1Rows(editorAction, activeLanguage)
+            KeyboardMode.NUMBER_PAD -> buildNumberPadRows(editorAction)
         }
     }
 
@@ -390,6 +390,66 @@ class KeyboardLayoutManager {
             periodAlternates = listOf("»", "≥"),
             editorAction = editorAction,
             activeLanguage = activeLanguage
+        )
+        return listOf(row1, row2, row3, row4)
+    }
+
+    private fun buildNumberPadRows(editorAction: EditorActionType): List<List<KeySpec>> {
+        fun numKey(ch: Char, weight: Float = 1.5f, alts: List<String> = emptyList()) =
+            charKey(ch, alternates = alts).copy(weight = weight)
+
+        val row1 = listOf(
+            numKey('+', weight = 1.0f, alts = listOf("%", "=")),
+            numKey('1', alts = DIGIT_ALTERNATES['1'].orEmpty()),
+            numKey('2', alts = DIGIT_ALTERNATES['2'].orEmpty()),
+            numKey('3', alts = DIGIT_ALTERNATES['3'].orEmpty()),
+            KeySpec(
+                id = "backspace",
+                code = KeyCode.BACKSPACE,
+                primaryLabel = "⌫",
+                type = KeyType.BACKSPACE,
+                weight = 1.5f
+            )
+        )
+        val row2 = listOf(
+            numKey('-', weight = 1.0f, alts = listOf("–", "—", "_")),
+            numKey('4', alts = DIGIT_ALTERNATES['4'].orEmpty()),
+            numKey('5', alts = DIGIT_ALTERNATES['5'].orEmpty()),
+            numKey('6'),
+            KeySpec(
+                id = "space",
+                code = KeyCode.SPACE,
+                primaryLabel = "Space",
+                type = KeyType.SPACE,
+                weight = 1.5f,
+                isFunctional = true
+            )
+        )
+        val row3 = listOf(
+            numKey('*', weight = 1.0f, alts = listOf("×", "₹", "$")),
+            numKey('7', alts = DIGIT_ALTERNATES['7'].orEmpty()),
+            numKey('8'),
+            numKey('9'),
+            numKey('/', weight = 1.5f, alts = listOf("÷", "%", "="))
+        )
+        val row4 = listOf(
+            KeySpec(
+                id = "mode_alpha",
+                code = KeyCode.MODE_ALPHA,
+                primaryLabel = "ABC",
+                type = KeyType.MODE_SWITCH,
+                weight = 1.0f
+            ),
+            numKey(',', weight = 1.0f),
+            numKey('0', weight = 2.5f, alts = DIGIT_ALTERNATES['0'].orEmpty()),
+            numKey('.', weight = 1.0f),
+            KeySpec(
+                id = "enter",
+                code = KeyCode.ENTER,
+                primaryLabel = AndroidInputController.editorActionLabel(editorAction),
+                type = KeyType.ENTER,
+                weight = 1.5f
+            )
         )
         return listOf(row1, row2, row3, row4)
     }

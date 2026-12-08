@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.0-phase5] — 2026-12-08
+### Added
+- **Phase 5 — Productivity Suite:**
+  - Upgraded Room `AppDatabase` to `version = 2` with explicit non-destructive `MIGRATION_1_2` and exported schema `2.json`, adding `clipboard_entries`, `snippets`, `custom_shortcuts`, `quick_contact_entries`, `local_gifs`, and `emoji_usage`.
+  - Implemented `RoomClipboardRepository` & `ClipboardMonitor` (indexed pagination, SHA-256 deduplication, pin/unpin, search, retention & byte limits, Android 13+ `EXTRA_IS_SENSITIVE` filtering, Incognito/password pause, and transparent OS restriction notes).
+  - Implemented isolated `SnippetRepository`, `ShortcutRepository` (exact-boundary trigger matching with confirmation chip or optional Spacebar expansion), `QuickContactRepository` (user-entered email/phone only; zero Contacts permission), `LocalGifRepository` (SAF `.gif` import + header validation + 8 MB cap), and `EmojiUsageRepository`.
+  - Added dedicated `KeyboardMode.NUMBER_PAD` (`3x4` digits + operators + `ABC`), offline `EmojiCatalog` (search + categories), and `KaomojiAndSymbolsCatalog` (`Kaomoji`, `Math`, `Currency`, `Arrows & Special`).
+  - Added `ProductivityPanelHost` in `:ime` (with inline Emoji & Clipboard search mode using `KeyboardView` without losing host editor focus), `DateFormatPreset` insertion, and `FileProvider` + `InputConnectionCompat.commitContent` GIF insertion with `EditorInfoCompat.getContentMimeTypes` checks.
+  - Added `ProductivityManagersScreen` in `:ui` (Clipboard Manager, Snippets & Shortcuts Manager, Contacts & Date/Time Formats, Local GIFs Manager).
+  - Added Phase 5 unit tests (`ProductivityRepositoriesTest`, Number Pad test in `KeyboardLayoutManagerTest`); verified `.\gradlew.bat assembleDebug test` (`34` distinct unit test cases / `50` variant executions passing).
+
 ## [0.4.0-phase4] — 2026-12-08
 ### Added
 - **Phase 4 — Settings App, Themes & Profiles:**

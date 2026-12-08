@@ -11,18 +11,20 @@ import android.view.MotionEvent
 import android.view.View
 import com.fastkeyboard.core.model.KeyboardThemeTokens
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.PanelMode
 import com.fastkeyboard.core.model.SuggestionChip
 import kotlin.math.roundToInt
 
 /**
- * Lightweight Canvas-rendered toolbar and suggestion/transliteration strip.
- * Zero child view inflation; displays active candidate chips or idle
- * language/theme/privacy controls.
+ * Lightweight Canvas-rendered toolbar and suggestion/transliteration/shortcut strip.
+ * Idle bar exposes: Language switch, 123 Number Pad, Emoji/Kaomoji/GIF, Clipboard/Snippets, and Themes.
  */
 @SuppressLint("ViewConstructor")
 class ToolbarSuggestionView(
     context: Context,
     private val onLanguageCycleClick: () -> Unit,
+    private val onToggleNumberPadClick: () -> Unit,
+    private val onTogglePanelClick: (PanelMode) -> Unit,
     private val onOpenThemesClick: () -> Unit,
     private val onSuggestionClick: (SuggestionChip) -> Unit
 ) : View(context) {
@@ -39,20 +41,28 @@ class ToolbarSuggestionView(
     private val chipTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
-        textSize = 14f * density
+        textSize = 13f * density
     }
     private val badgeTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT
-        textSize = 11.5f * density
+        textSize = 10.5f * density
     }
 
+    private data class ToolbarActionButton(
+        val rect: RectF,
+        val label: String,
+        val active: Boolean = false,
+        val onClick: () -> Unit
+    )
+
     private val chipRects = ArrayList<Pair<RectF, SuggestionChip>>(3)
-    private val langPillRect = RectF()
-    private val themePillRect = RectF()
+    private val idleButtons = ArrayList<ToolbarActionButton>(5)
 
     private var suggestions: List<SuggestionChip> = emptyList()
     private var activeLanguage: LanguageId = LanguageId.ENGLISH
+    private var activePanel: PanelMode = PanelMode.NONE
+    private var isNumberPadActive: Boolean = false
     private var isPasswordField: Boolean = false
     private var isIncognito: Boolean = false
 
@@ -78,26 +88,30 @@ class ToolbarSuggestionView(
     fun updateToolbar(
         newLanguage: LanguageId,
         newSuggestions: List<SuggestionChip>,
+        newPanelMode: PanelMode,
+        numberPadActive: Boolean,
         passwordField: Boolean,
         incognito: Boolean
     ) {
         activeLanguage = newLanguage
         suggestions = if (passwordField) emptyList() else newSuggestions.take(3)
+        activePanel = newPanelMode
+        isNumberPadActive = numberPadActive
         isPasswordField = passwordField
         isIncognito = incognito
-        recomputeChipRects()
+        recomputeRects()
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val height = resolveSize((40f * density).roundToInt(), heightMeasureSpec)
+        val height = resolveSize((42f * density).roundToInt(), heightMeasureSpec)
         setMeasuredDimension(width, height)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        recomputeChipRects()
+        recomputeRects()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -106,9 +120,9 @@ class ToolbarSuggestionView(
         canvas.drawLine(0f, height - 1f, width.toFloat(), height - 1f, dividerPaint)
 
         val baseline = -(chipTextPaint.ascent() + chipTextPaint.descent()) / 2f
+        val radius = theme.cornerRadiusDp * density
 
         if (chipRects.isNotEmpty()) {
-            val radius = theme.cornerRadiusDp * density
             for (i in chipRects.indices) {
                 val (rect, chip) = chipRects[i]
                 val paint = if (chip.isPrimary) primaryChipBgPaint else chipBgPaint
@@ -121,42 +135,14 @@ class ToolbarSuggestionView(
             return
         }
 
-        val radius = theme.cornerRadiusDp * density
-        if (!langPillRect.isEmpty) {
-            canvas.drawRoundRect(langPillRect, radius, radius, chipBgPaint)
-            if (theme.showKeyBorders) {
-                canvas.drawRoundRect(langPillRect, radius, radius, dividerPaint)
+        for (i in idleButtons.indices) {
+            val btn = idleButtons[i]
+            val paint = if (btn.active) primaryChipBgPaint else chipBgPaint
+            canvas.drawRoundRect(btn.rect, radius, radius, paint)
+            if (btn.active || theme.showKeyBorders) {
+                canvas.drawRoundRect(btn.rect, radius, radius, dividerPaint)
             }
-            val label = when (activeLanguage) {
-                LanguageId.ENGLISH -> "EN • English"
-                LanguageId.HINDI -> "HI • हिन्दी"
-                LanguageId.HINGLISH -> "HI-EN • Hinglish"
-            }
-            canvas.drawText(label, langPillRect.centerX(), langPillRect.centerY() + baseline, chipTextPaint)
-        }
-
-        if (!themePillRect.isEmpty) {
-            canvas.drawRoundRect(themePillRect, radius, radius, chipBgPaint)
-            if (theme.showKeyBorders) {
-                canvas.drawRoundRect(themePillRect, radius, radius, dividerPaint)
-            }
-            canvas.drawText("Themes", themePillRect.centerX(), themePillRect.centerY() + baseline, chipTextPaint)
-        }
-
-        val statusLabel = when {
-            isPasswordField -> "Password"
-            isIncognito -> "Incognito"
-            else -> null
-        }
-        if (statusLabel != null) {
-            val badgeBaseline = -(badgeTextPaint.ascent() + badgeTextPaint.descent()) / 2f
-            val centerBetween = (langPillRect.right + themePillRect.left) / 2f
-            canvas.drawText(
-                statusLabel,
-                centerBetween,
-                height / 2f + badgeBaseline,
-                badgeTextPaint
-            )
+            canvas.drawText(btn.label, btn.rect.centerX(), btn.rect.centerY() + baseline, chipTextPaint)
         }
     }
 
@@ -174,42 +160,69 @@ class ToolbarSuggestionView(
                     }
                 }
             } else {
-                if (langPillRect.contains(x, y)) {
-                    onLanguageCycleClick()
-                    return true
-                }
-                if (themePillRect.contains(x, y)) {
-                    onOpenThemesClick()
-                    return true
+                for (i in idleButtons.indices) {
+                    val btn = idleButtons[i]
+                    if (btn.rect.contains(x, y)) {
+                        btn.onClick()
+                        return true
+                    }
                 }
             }
         }
         return event.actionMasked == MotionEvent.ACTION_DOWN
     }
 
-    private fun recomputeChipRects() {
+    private fun recomputeRects() {
         chipRects.clear()
+        idleButtons.clear()
         if (width <= 0 || height <= 0) return
 
-        val padX = 6f * density
-        val padY = 4f * density
-        if (suggestions.isEmpty()) {
-            val pillWidth = (138f * density).coerceAtMost(width * 0.45f)
-            val themeWidth = (82f * density).coerceAtMost(width * 0.28f)
-            langPillRect.set(padX, padY, padX + pillWidth, height - padY)
-            themePillRect.set(width - padX - themeWidth, padY, width - padX, height - padY)
+        val padX = 5f * density
+        val padY = 5f * density
+
+        if (suggestions.isNotEmpty()) {
+            val count = suggestions.size
+            val totalGap = padX * (count + 1)
+            val chipWidth = ((width - totalGap) / count.toFloat()).coerceAtLeast(1f)
+            for (i in 0 until count) {
+                val left = padX + i * (chipWidth + padX)
+                chipRects.add(RectF(left, padY, left + chipWidth, height - padY) to suggestions[i])
+            }
             return
         }
 
-        langPillRect.setEmpty()
-        themePillRect.setEmpty()
-        val count = suggestions.size
-        val totalGap = padX * (count + 1)
-        val chipWidth = ((width - totalGap) / count.toFloat()).coerceAtLeast(1f)
-        for (i in 0 until count) {
-            val left = padX + i * (chipWidth + padX)
-            val rect = RectF(left, padY, left + chipWidth, height - padY)
-            chipRects.add(rect to suggestions[i])
+        val statusPrefix = when {
+            isPasswordField -> "🔒 "
+            isIncognito -> "🕶 "
+            else -> ""
+        }
+        val items = listOf(
+            Triple("$statusPrefix${activeLanguage.displayLabel}", false) { onLanguageCycleClick() },
+            Triple("123", isNumberPadActive) { onToggleNumberPadClick() },
+            Triple("😊", activePanel == PanelMode.EMOJI || activePanel == PanelMode.KAOMOJI_SYMBOLS || activePanel == PanelMode.GIF) {
+                val next = if (activePanel == PanelMode.EMOJI) PanelMode.NONE else PanelMode.EMOJI
+                onTogglePanelClick(next)
+            },
+            Triple("📋", activePanel == PanelMode.CLIPBOARD || activePanel == PanelMode.SNIPPETS) {
+                val next = if (activePanel == PanelMode.CLIPBOARD) PanelMode.NONE else PanelMode.CLIPBOARD
+                onTogglePanelClick(next)
+            },
+            Triple("Themes", false) { onOpenThemesClick() }
+        )
+
+        val totalGap = padX * (items.size + 1)
+        val btnWidth = ((width - totalGap) / items.size.toFloat()).coerceAtLeast(1f)
+        for (i in items.indices) {
+            val (label, active, action) = items[i]
+            val left = padX + i * (btnWidth + padX)
+            idleButtons.add(
+                ToolbarActionButton(
+                    rect = RectF(left, padY, left + btnWidth, height - padY),
+                    label = label,
+                    active = active,
+                    onClick = action
+                )
+            )
         }
     }
 }

@@ -97,4 +97,21 @@ class KeyboardLayoutManagerTest {
         assertEquals("हिन्दी", rows[4].first { it.code == KeyCode.SPACE }.primaryLabel)
         assertTrue(rows[4].any { it.code == KeyCode.LANGUAGE_SWITCH })
     }
+
+    @Test
+    fun `number pad layout provides digits 0 to 9, operators, and ABC return key`() {
+        val rows = layoutManager.buildRows(
+            mode = KeyboardMode.NUMBER_PAD,
+            editorAction = EditorActionType.DONE
+        )
+
+        assertEquals(4, rows.size)
+        val labels = rows.flatten().map { it.primaryLabel }
+        for (digit in '0'..'9') {
+            assertTrue("Missing digit $digit", labels.contains(digit.toString()))
+        }
+        assertTrue(labels.contains("ABC"))
+        assertTrue(labels.contains("Done"))
+        assertTrue(labels.contains("+"))
+    }
 }

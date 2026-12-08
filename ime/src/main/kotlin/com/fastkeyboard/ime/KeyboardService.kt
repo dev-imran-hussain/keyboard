@@ -11,25 +11,35 @@ import android.os.UserManager
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import com.fastkeyboard.core.model.BuiltInThemes
+import com.fastkeyboard.core.model.ClipboardItem
+import com.fastkeyboard.core.model.CustomShortcutItem
 import com.fastkeyboard.core.model.FontOption
 import com.fastkeyboard.core.model.KeyCode
 import com.fastkeyboard.core.model.KeyType
+import com.fastkeyboard.core.model.KeyboardMode
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LocalGifItem
+import com.fastkeyboard.core.model.PanelMode
 import com.fastkeyboard.core.model.SuggestionChip
 import com.fastkeyboard.core.model.ThemeConfig
 import com.fastkeyboard.core.model.ThemeType
 import com.fastkeyboard.core.state.KeyboardStateMachine
+import com.fastkeyboard.data.clipboard.RoomClipboardRepository
 import com.fastkeyboard.data.coroutines.DefaultDispatcherProvider
 import com.fastkeyboard.data.preferences.DataStoreSettingsRepository
 import com.fastkeyboard.data.preferences.InMemorySettingsRepository
 import com.fastkeyboard.data.themes.RoomThemeRepository
+import com.fastkeyboard.ime.clipboard.ClipboardMonitor
 import com.fastkeyboard.ime.feedback.FeedbackController
 import com.fastkeyboard.ime.input.AndroidInputController
 import com.fastkeyboard.ime.layout.KeyboardLayoutManager
 import com.fastkeyboard.ime.layout.PositionedKey
 import com.fastkeyboard.ime.touch.TouchCallbacks
 import com.fastkeyboard.ime.view.KeyboardView
+import com.fastkeyboard.ime.view.ProductivityPanelHost
 import com.fastkeyboard.ime.view.ToolbarSuggestionView
 import com.fastkeyboard.language.EnglishBasicEngine
 import com.fastkeyboard.language.HinglishEngine
@@ -49,25 +59,35 @@ import kotlinx.coroutines.withContext
 /**
  * Primary Android InputMethodService entry point.
  * Separates Fast-Path key commits/rendering from the cancellable asynchronous
- * Intelligence Path and off-thread theme asset loading.
+ * Intelligence Path, clipboard monitoring, and productivity panels.
  */
-class KeyboardService : InputMethodService(), TouchCallbacks {
+class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelHost.Callbacks {
 
     private lateinit var deps: ImeDependencies
     private lateinit var inputController: AndroidInputController
     private lateinit var feedbackController: FeedbackController
     private lateinit var stateMachine: KeyboardStateMachine
+    private lateinit var clipboardMonitor: ClipboardMonitor
 
     private var rootContainer: LinearLayout? = null
     private var toolbarView: ToolbarSuggestionView? = null
+    private var panelHost: ProductivityPanelHost? = null
     private var keyboardView: KeyboardView? = null
     private var serviceScope: CoroutineScope? = null
     private var suggestionJob: Job? = null
     private var themeLoadJob: Job? = null
+    private var clipboardLoadJob: Job? = null
 
     private var activeAlternateOptions: List<String> = emptyList()
     private var selectedAlternateIndex: Int = 0
     private var latestSuggestions: List<SuggestionChip> = emptyList()
+    private var pendingShortcut: CustomShortcutItem? = null
+
+    private var inlineSearchActive: Boolean = false
+    private var inlineSearchQuery: String = ""
+    private var clipboardPageLimit: Int = CLIPBOARD_PAGE_SIZE
+    private var recentEmojisCache: List<String> = emptyList()
+    private var frequentEmojisCache: List<String> = emptyList()
 
     private var cachedBitmapPath: String? = null
     private var cachedBackgroundBitmap: Bitmap? = null
@@ -80,15 +100,31 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         inputController = AndroidInputController { this }
         feedbackController = FeedbackController(this)
         stateMachine = KeyboardStateMachine()
+        clipboardMonitor = ClipboardMonitor(
+            context = this,
+            clipboardRepository = deps.clipboardRepository,
+            privacyController = deps.privacyController,
+            dispatchers = deps.dispatchers
+        )
+        clipboardMonitor.start()
     }
 
     override fun onCreateInputView(): View {
         val toolbar = ToolbarSuggestionView(
             context = this,
             onLanguageCycleClick = { cycleLanguage() },
-            onOpenThemesClick = { openThemeGallery() },
+            onToggleNumberPadClick = {
+                inlineSearchActive = false
+                inlineSearchQuery = ""
+                stateMachine.toggleNumberPad()
+            },
+            onTogglePanelClick = { mode -> onSwitchPanel(mode) },
+            onOpenThemesClick = { openSettingsTab("themes") },
             onSuggestionClick = { chip -> applySuggestionChip(chip) }
         )
+        val panels = ProductivityPanelHost(this, this).apply {
+            visibility = View.GONE
+        }
         val kbView = KeyboardView(
             context = this,
             layoutManager = KeyboardLayoutManager(),
@@ -104,6 +140,13 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
                 )
             )
             addView(
+                panels,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            addView(
                 kbView,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -113,6 +156,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         }
 
         toolbarView = toolbar
+        panelHost = panels
         keyboardView = kbView
         rootContainer = container
         kbView.updatePreferences(deps.settingsRepository.settings.value.typing)
@@ -124,12 +168,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         scope.launch {
             stateMachine.state.collectLatest { state ->
                 keyboardView?.updateState(state)
-                toolbarView?.updateToolbar(
-                    newLanguage = state.activeLanguage,
-                    newSuggestions = latestSuggestions,
-                    passwordField = state.isPasswordField,
-                    incognito = state.isIncognito
-                )
+                updatePanelAndKeyboardVisibility(state.panelMode)
+                updateToolbarNow()
             }
         }
         scope.launch {
@@ -146,6 +186,50 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
                     stateMachine.setLanguage(settings.activeLanguage)
                 }
                 applyThemeAsync(theme, settings.rgbAnimationsEnabled)
+                panelHost?.updateSnippetsAndContacts(
+                    newSnippets = deps.snippetRepository.snippets.value,
+                    newContacts = deps.quickContactRepository.contacts.value,
+                    newDatePreset = settings.dateFormatPreset,
+                    newTimePreset = settings.timeFormatPreset
+                )
+            }
+        }
+        scope.launch {
+            combine(
+                deps.emojiUsageRepository.observeRecentEmojis(),
+                deps.emojiUsageRepository.observeFrequentEmojis()
+            ) { recent, frequent -> recent to frequent }
+                .collectLatest { (recent, frequent) ->
+                    recentEmojisCache = recent
+                    frequentEmojisCache = frequent
+                    panelHost?.updateEmojiHistory(recent, frequent)
+                }
+        }
+        scope.launch {
+            deps.clipboardRepository.changesSignal.collectLatest {
+                if (stateMachine.state.value.panelMode == PanelMode.CLIPBOARD) {
+                    refreshClipboardPanel()
+                }
+            }
+        }
+        scope.launch {
+            combine(
+                deps.snippetRepository.snippets,
+                deps.quickContactRepository.contacts
+            ) { snippets, contacts -> snippets to contacts }
+                .collectLatest { (snippets, contacts) ->
+                    val s = deps.settingsRepository.settings.value
+                    panelHost?.updateSnippetsAndContacts(
+                        newSnippets = snippets,
+                        newContacts = contacts,
+                        newDatePreset = s.dateFormatPreset,
+                        newTimePreset = s.timeFormatPreset
+                    )
+                }
+        }
+        scope.launch {
+            deps.localGifRepository.gifs.collectLatest { gifs ->
+                panelHost?.updateGifs(gifs, stateMachine.state.value.supportsGifContent)
             }
         }
         return container
@@ -159,8 +243,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (isUserUnlockedSafe()) {
-            (deps.settingsRepository as? DataStoreSettingsRepository)?.ensureHydrated()
-            (deps.themeRepository as? RoomThemeRepository)?.ensureHydrated()
+            deps.onUserUnlocked()
         }
         applyEditorPolicy(info)
     }
@@ -186,6 +269,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         activeAlternateOptions = emptyList()
+        inlineSearchActive = false
+        inlineSearchQuery = ""
         clearComposingState()
         keyboardView?.resetTouches()
         stateMachine.onFinishSession()
@@ -206,17 +291,22 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
     }
 
     override fun onDestroy() {
+        clipboardMonitor.destroy()
         suggestionJob?.cancel()
         themeLoadJob?.cancel()
+        clipboardLoadJob?.cancel()
         serviceScope?.cancel()
         serviceScope = null
         toolbarView = null
+        panelHost = null
         keyboardView?.dismissPopups()
         keyboardView = null
         rootContainer = null
         releaseCachedBitmap()
         super.onDestroy()
     }
+
+    // --- TouchCallbacks ---
 
     override fun onKeyDownVisual(key: PositionedKey) {
         val typing = deps.settingsRepository.settings.value.typing
@@ -235,6 +325,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
     override fun onKeyCommit(key: PositionedKey) {
         val currentState = stateMachine.state.value
         val spec = key.spec
+
+        if (inlineSearchActive && (currentState.panelMode == PanelMode.EMOJI || currentState.panelMode == PanelMode.CLIPBOARD)) {
+            handleInlineSearchKey(spec.type, spec.code, if (currentState.isUppercaseActive) spec.shiftedLabel else spec.primaryLabel)
+            val isLetter = spec.type == KeyType.CHARACTER && spec.primaryLabel.length == 1 && spec.primaryLabel[0].isLetter()
+            if (isLetter) stateMachine.onCharacterCommitted(true)
+            return
+        }
+
         when (spec.type) {
             KeyType.CHARACTER -> {
                 val text = if (currentState.isUppercaseActive) spec.shiftedLabel else spec.primaryLabel
@@ -267,6 +365,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
                             inputController.commitText(committed, 1)
                         }
                         clearComposingState()
+                        evaluateShortcutAfterCommit(currentState.isPasswordField)
                     }
                 }
 
@@ -279,7 +378,17 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
                     commitPendingHinglishBeforeDelimiter(" ")
                     clearComposingState()
                 } else {
-                    inputController.commitText(" ", 1)
+                    val autoShortcut = pendingShortcut?.takeIf { !it.requireConfirm && !currentState.isPasswordField }
+                    if (autoShortcut != null && tryExpandShortcut(autoShortcut, trailingSpace = true)) {
+                        clearComposingState()
+                    } else {
+                        inputController.commitText(" ", 1)
+                        pendingShortcut = null
+                        if (latestSuggestions.any { it.isShortcutExpansion }) {
+                            latestSuggestions = emptyList()
+                            updateToolbarNow()
+                        }
+                    }
                 }
                 stateMachine.onCharacterCommitted(isLetter = false)
             }
@@ -302,8 +411,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
 
             KeyType.MODE_SWITCH -> {
                 when (spec.code) {
-                    KeyCode.MODE_SYMBOLS,
-                    KeyCode.MODE_ALPHA -> stateMachine.toggleSymbolsMode()
+                    KeyCode.MODE_SYMBOLS -> stateMachine.toggleSymbolsMode()
+                    KeyCode.MODE_ALPHA -> {
+                        if (currentState.keyboardMode == KeyboardMode.NUMBER_PAD) {
+                            stateMachine.setKeyboardMode(KeyboardMode.ALPHA)
+                        } else {
+                            stateMachine.toggleSymbolsMode()
+                        }
+                    }
                     KeyCode.MODE_SYMBOLS_ALT -> stateMachine.toggleSymbolsAltPage()
                 }
             }
@@ -348,6 +463,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         selectedAlternateIndex = 0
         keyboardView?.dismissPopups()
         if (chosen != null) {
+            if (inlineSearchActive) {
+                inlineSearchQuery += chosen
+                refreshActivePanelSearch()
+                return
+            }
             val state = stateMachine.state.value
             if (state.composingWord.isNotEmpty()) {
                 inputController.finishComposingText()
@@ -374,11 +494,244 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
     override fun onBackspaceRepeat() {
         val typing = deps.settingsRepository.settings.value.typing
         feedbackController.performHaptic(typing.hapticEnabled, typing.hapticIntensity, baseDurationMs = 8L)
+        if (inlineSearchActive) {
+            if (inlineSearchQuery.isNotEmpty()) {
+                inlineSearchQuery = inlineSearchQuery.dropLast(1)
+                refreshActivePanelSearch()
+            }
+            return
+        }
         handleBackspace()
     }
 
     override fun onPressedKeysChanged(pressedIds: Set<String>) {
         keyboardView?.updatePressedKeys(pressedIds)
+    }
+
+    // --- ProductivityPanelHost.Callbacks ---
+
+    override fun onSwitchPanel(mode: PanelMode) {
+        inlineSearchActive = false
+        inlineSearchQuery = ""
+        clipboardPageLimit = CLIPBOARD_PAGE_SIZE
+        stateMachine.setPanelMode(mode)
+        when (mode) {
+            PanelMode.EMOJI -> panelHost?.updateEmojiHistory(recentEmojisCache, frequentEmojisCache)
+            PanelMode.CLIPBOARD -> refreshClipboardPanel()
+            PanelMode.SNIPPETS -> {
+                val s = deps.settingsRepository.settings.value
+                panelHost?.updateSnippetsAndContacts(
+                    newSnippets = deps.snippetRepository.snippets.value,
+                    newContacts = deps.quickContactRepository.contacts.value,
+                    newDatePreset = s.dateFormatPreset,
+                    newTimePreset = s.timeFormatPreset
+                )
+            }
+            PanelMode.GIF -> panelHost?.updateGifs(
+                deps.localGifRepository.gifs.value,
+                stateMachine.state.value.supportsGifContent
+            )
+            PanelMode.KAOMOJI_SYMBOLS,
+            PanelMode.NONE -> Unit
+        }
+    }
+
+    override fun onToggleInlineSearch(enabled: Boolean) {
+        inlineSearchActive = enabled
+        if (!enabled) {
+            inlineSearchQuery = ""
+        }
+        val mode = stateMachine.state.value.panelMode
+        updatePanelAndKeyboardVisibility(mode)
+        if (mode == PanelMode.CLIPBOARD) {
+            refreshClipboardPanel()
+        }
+    }
+
+    override fun onClearInlineSearch() {
+        inlineSearchQuery = ""
+        refreshActivePanelSearch()
+    }
+
+    override fun onInsertText(text: String) {
+        inputController.commitText(text, 1)
+    }
+
+    override fun onInsertEmoji(emoji: String) {
+        inputController.commitText(emoji, 1)
+        if (deps.privacyController.activePolicy.value.allowLearningAndHistory) {
+            serviceScope?.launch {
+                deps.emojiUsageRepository.recordUsage(emoji)
+            }
+        }
+    }
+
+    override fun onPasteClipboard(item: ClipboardItem) {
+        inputController.commitText(item.content, 1)
+    }
+
+    override fun onTogglePinClipboard(item: ClipboardItem) {
+        serviceScope?.launch {
+            deps.clipboardRepository.setPinned(item.id, !item.isPinned)
+            refreshClipboardPanel()
+        }
+    }
+
+    override fun onDeleteClipboard(id: Long) {
+        serviceScope?.launch {
+            deps.clipboardRepository.deleteEntry(id)
+            refreshClipboardPanel()
+        }
+    }
+
+    override fun onClearUnpinnedClipboard() {
+        serviceScope?.launch {
+            deps.clipboardRepository.clearUnpinned()
+            refreshClipboardPanel()
+        }
+    }
+
+    override fun onLoadMoreClipboard() {
+        clipboardPageLimit += CLIPBOARD_PAGE_SIZE
+        refreshClipboardPanel()
+    }
+
+    override fun onSendGif(item: LocalGifItem) {
+        val state = stateMachine.state.value
+        if (!state.supportsGifContent) {
+            Toast.makeText(this, "Current field does not accept GIF insertion", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val file = deps.localGifRepository.resolveGifFile(item.filePath)
+        if (file == null) {
+            Toast.makeText(this, "GIF file is missing from local storage", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val authority = "$packageName.fileprovider"
+        val uri = runCatching { FileProvider.getUriForFile(this, authority, file) }.getOrNull()
+        if (uri == null) {
+            Toast.makeText(this, "Unable to share local GIF URI", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ok = inputController.commitContentUri(uri.toString(), item.mimeType, item.displayName)
+        if (!ok) {
+            Toast.makeText(this, "App rejected GIF insertion", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onOpenSettingsProductivity() {
+        openSettingsTab("productivity")
+    }
+
+    // --- Internal Logic ---
+
+    private fun handleInlineSearchKey(type: KeyType, code: Int, text: String) {
+        when (type) {
+            KeyType.CHARACTER -> {
+                inlineSearchQuery += text
+                refreshActivePanelSearch()
+            }
+            KeyType.SPACE -> {
+                inlineSearchQuery += " "
+                refreshActivePanelSearch()
+            }
+            KeyType.BACKSPACE -> {
+                if (inlineSearchQuery.isNotEmpty()) {
+                    inlineSearchQuery = inlineSearchQuery.dropLast(1)
+                    refreshActivePanelSearch()
+                }
+            }
+            KeyType.SHIFT -> stateMachine.onShiftTap(System.currentTimeMillis())
+            KeyType.ENTER -> onToggleInlineSearch(false)
+            KeyType.MODE_SWITCH -> when (code) {
+                KeyCode.MODE_SYMBOLS, KeyCode.MODE_ALPHA -> stateMachine.toggleSymbolsMode()
+                KeyCode.MODE_SYMBOLS_ALT -> stateMachine.toggleSymbolsAltPage()
+            }
+            KeyType.LANGUAGE_SWITCH -> cycleLanguage()
+        }
+    }
+
+    private fun refreshActivePanelSearch() {
+        val mode = stateMachine.state.value.panelMode
+        panelHost?.showPanel(mode, inlineSearchActive, inlineSearchQuery)
+        if (mode == PanelMode.CLIPBOARD) {
+            refreshClipboardPanel()
+        }
+    }
+
+    private fun updatePanelAndKeyboardVisibility(panelMode: PanelMode) {
+        panelHost?.showPanel(panelMode, inlineSearchActive, inlineSearchQuery)
+        keyboardView?.visibility = if (panelMode == PanelMode.NONE || inlineSearchActive) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+    }
+
+    private fun refreshClipboardPanel() {
+        val scope = serviceScope ?: return
+        clipboardLoadJob?.cancel()
+        val query = inlineSearchQuery
+        val limit = clipboardPageLimit
+        val paused = !deps.privacyController.activePolicy.value.allowClipboardCapture ||
+            !deps.settingsRepository.settings.value.clipboard.enabled
+
+        clipboardLoadJob = scope.launch {
+            val items = deps.clipboardRepository.loadPage(query, limit + 1, offset = 0)
+            val hasMore = items.size > limit
+            panelHost?.updateClipboard(
+                items = if (hasMore) items.take(limit) else items,
+                hasMore = hasMore,
+                paused = paused
+            )
+        }
+    }
+
+    private fun evaluateShortcutAfterCommit(isPasswordField: Boolean) {
+        if (isPasswordField) {
+            pendingShortcut = null
+            return
+        }
+        val before = inputController.getTextBeforeCursor(32)
+        val token = extractTrailingToken(before)
+        val match = if (token.isNotEmpty()) deps.shortcutRepository.findMatchingTrigger(token) else null
+        pendingShortcut = match
+        if (match != null && stateMachine.state.value.composingWord.isEmpty()) {
+            latestSuggestions = listOf(
+                SuggestionChip(
+                    text = "${match.trigger} → ${match.expansion}",
+                    sourceComposing = match.trigger,
+                    isPrimary = true,
+                    isShortcutExpansion = true
+                )
+            )
+            updateToolbarNow()
+        } else if (latestSuggestions.any { it.isShortcutExpansion }) {
+            latestSuggestions = emptyList()
+            updateToolbarNow()
+        }
+    }
+
+    private fun tryExpandShortcut(shortcut: CustomShortcutItem, trailingSpace: Boolean): Boolean {
+        val before = inputController.getTextBeforeCursor(shortcut.trigger.length + 4)
+        val token = extractTrailingToken(before)
+        if (!token.equals(shortcut.trigger, ignoreCase = true)) return false
+        inputController.deleteBeforeCursor(token.length)
+        val output = if (trailingSpace) "${shortcut.expansion} " else shortcut.expansion
+        inputController.commitText(output, 1)
+        pendingShortcut = null
+        return true
+    }
+
+    private fun extractTrailingToken(before: CharSequence): String {
+        if (before.isEmpty()) return ""
+        var i = before.length - 1
+        while (i >= 0) {
+            val ch = before[i]
+            if (!ch.isLetterOrDigit() && ch != '_' && ch != '-') break
+            i--
+        }
+        return before.subSequence(i + 1, before.length).toString()
     }
 
     private fun applyThemeAsync(theme: ThemeConfig, rgbAnimationsEnabled: Boolean) {
@@ -403,6 +756,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
             val tokens = finalTheme.toTokens()
             keyboardView?.applyTheme(tokens, bitmap, typeface, rgbAnimationsEnabled)
             toolbarView?.applyTheme(tokens, typeface)
+            panelHost?.applyTheme(tokens)
         }
     }
 
@@ -456,10 +810,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         return tf
     }
 
-    private fun openThemeGallery() {
+    private fun openSettingsTab(tab: String) {
         val intent = Intent().apply {
             setClassName(packageName, "com.fastkeyboard.ui.SettingsActivity")
-            putExtra(EXTRA_START_TAB, "themes")
+            putExtra(EXTRA_START_TAB, tab)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         runCatching { startActivity(intent) }
@@ -485,6 +839,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         }
         inputController.deleteBeforeCursor(1)
         stateMachine.onBackspace()
+        evaluateShortcutAfterCommit(stateMachine.state.value.isPasswordField)
     }
 
     private fun commitPendingHinglishBeforeDelimiter(delimiterAndComposing: String) {
@@ -514,6 +869,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
     private fun applySuggestionChip(chip: SuggestionChip) {
         val state = stateMachine.state.value
         if (state.isPasswordField) return
+        if (chip.isShortcutExpansion) {
+            val shortcut = pendingShortcut
+            if (shortcut != null && tryExpandShortcut(shortcut, trailingSpace = false)) {
+                latestSuggestions = emptyList()
+                updateToolbarNow()
+            }
+            return
+        }
         inputController.commitText("${chip.text} ", 1)
         clearComposingState()
     }
@@ -543,6 +906,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
 
     private fun clearComposingState() {
         suggestionJob?.cancel()
+        pendingShortcut = null
         latestSuggestions = emptyList()
         if (stateMachine.state.value.composingWord.isNotEmpty()) {
             stateMachine.updateComposingWord("")
@@ -572,6 +936,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         toolbarView?.updateToolbar(
             newLanguage = state.activeLanguage,
             newSuggestions = latestSuggestions,
+            newPanelMode = state.panelMode,
+            numberPadActive = state.keyboardMode == KeyboardMode.NUMBER_PAD,
             passwordField = state.isPasswordField,
             incognito = state.isIncognito
         )
@@ -596,11 +962,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         if (stateMachine.state.value.activeLanguage != persistedLanguage) {
             stateMachine.setLanguage(persistedLanguage)
         }
+        inlineSearchActive = false
+        inlineSearchQuery = ""
         clearComposingState()
         stateMachine.onStartSession(
             editorAction = snapshot.actionType,
             isPasswordField = policy.isPasswordOrSensitive,
-            isIncognito = incognito
+            isIncognito = incognito,
+            supportsGifContent = snapshot.supportsGifContent
         )
     }
 
@@ -614,7 +983,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
         if (app is ImeDependenciesProvider) {
             return app.provideImeDependencies()
         }
-        return ImeDependencies(
+        return ImeDependencies.fallback(
             dispatchers = DefaultDispatcherProvider(),
             settingsRepository = InMemorySettingsRepository(),
             privacyController = DefaultPrivacyController()
@@ -623,5 +992,6 @@ class KeyboardService : InputMethodService(), TouchCallbacks {
 
     companion object {
         const val EXTRA_START_TAB = "extra_start_tab"
+        private const val CLIPBOARD_PAGE_SIZE = 20
     }
 }

@@ -2,15 +2,14 @@ package com.fastkeyboard.app
 
 import android.app.Application
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.data.clipboard.RoomClipboardRepository
 import com.fastkeyboard.data.coroutines.DefaultDispatcherProvider
 import com.fastkeyboard.data.database.AppDatabase
 import com.fastkeyboard.data.preferences.DataStoreSettingsRepository
-import com.fastkeyboard.data.preferences.SettingsRepository
-import com.fastkeyboard.data.profiles.ProfileRepository
+import com.fastkeyboard.data.productivity.RoomProductivityBundle
 import com.fastkeyboard.data.profiles.RoomProfileRepository
 import com.fastkeyboard.data.themes.RoomThemeRepository
 import com.fastkeyboard.data.themes.ThemeAssetStorage
-import com.fastkeyboard.data.themes.ThemeRepository
 import com.fastkeyboard.ime.ImeDependencies
 import com.fastkeyboard.ime.ImeDependenciesProvider
 import com.fastkeyboard.language.LanguagePackRegistry
@@ -44,6 +43,21 @@ class FastKeyboardApplication : Application(), ImeDependenciesProvider, Settings
             dispatchers = dispatchers
         )
     }
+    private val clipboardRepository by lazy {
+        RoomClipboardRepository(
+            context = this,
+            databaseProvider = { database },
+            settingsRepository = settingsRepository,
+            dispatchers = dispatchers
+        )
+    }
+    private val productivityBundle by lazy {
+        RoomProductivityBundle(
+            context = this,
+            databaseProvider = { database },
+            dispatchers = dispatchers
+        )
+    }
     private val privacyController by lazy { DefaultPrivacyController() }
     private val languageEngines by lazy {
         LanguageId.entries.associateWith { LanguagePackRegistry.createEngine(it) }
@@ -54,7 +68,19 @@ class FastKeyboardApplication : Application(), ImeDependenciesProvider, Settings
             dispatchers = dispatchers,
             settingsRepository = settingsRepository,
             themeRepository = themeRepository,
+            clipboardRepository = clipboardRepository,
+            snippetRepository = productivityBundle.snippetRepository,
+            shortcutRepository = productivityBundle.shortcutRepository,
+            quickContactRepository = productivityBundle.quickContactRepository,
+            localGifRepository = productivityBundle.localGifRepository,
+            emojiUsageRepository = productivityBundle.emojiUsageRepository,
             privacyController = privacyController,
+            onUserUnlocked = {
+                settingsRepository.ensureHydrated()
+                themeRepository.ensureHydrated()
+                profileRepository.ensureHydrated()
+                productivityBundle.ensureHydrated()
+            },
             languageEngines = languageEngines
         )
     }
@@ -63,7 +89,12 @@ class FastKeyboardApplication : Application(), ImeDependenciesProvider, Settings
         return SettingsDependencies(
             settingsRepository = settingsRepository,
             themeRepository = themeRepository,
-            profileRepository = profileRepository
+            profileRepository = profileRepository,
+            clipboardRepository = clipboardRepository,
+            snippetRepository = productivityBundle.snippetRepository,
+            shortcutRepository = productivityBundle.shortcutRepository,
+            quickContactRepository = productivityBundle.quickContactRepository,
+            localGifRepository = productivityBundle.localGifRepository
         )
     }
 }

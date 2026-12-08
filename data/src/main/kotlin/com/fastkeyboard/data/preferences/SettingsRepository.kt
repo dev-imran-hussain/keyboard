@@ -8,12 +8,15 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.fastkeyboard.core.coroutines.DispatcherProvider
 import com.fastkeyboard.core.model.AppearancePreferences
 import com.fastkeyboard.core.model.BuiltInThemes
+import com.fastkeyboard.core.model.ClipboardPreferences
+import com.fastkeyboard.core.model.DateFormatPreset
 import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LanguagePreferences
 import com.fastkeyboard.core.model.TypingPreferences
@@ -35,6 +38,9 @@ data class BasicKeyboardSettings(
     val language: LanguagePreferences = LanguagePreferences(),
     val typing: TypingPreferences = TypingPreferences(),
     val appearance: AppearancePreferences = AppearancePreferences(),
+    val clipboard: ClipboardPreferences = ClipboardPreferences(),
+    val dateFormatPreset: DateFormatPreset = DateFormatPreset.MEDIUM_DATE,
+    val timeFormatPreset: DateFormatPreset = DateFormatPreset.TIME_12,
     val incognitoMode: Boolean = false
 ) {
     val activeLanguage: LanguageId get() = language.activeLanguage
@@ -132,6 +138,12 @@ class DataStoreSettingsRepository(
                     prefs[KEY_ACTIVE_THEME_ID] = updated.appearance.activeThemeId
                     prefs[KEY_ACTIVE_PROFILE_ID] = updated.appearance.activeProfileId
                     prefs[KEY_RGB_ANIMATED] = updated.appearance.rgbAnimationsEnabled
+                    prefs[KEY_CLIPBOARD_ENABLED] = updated.clipboard.enabled
+                    prefs[KEY_CLIPBOARD_MAX_ENTRIES] = updated.clipboard.maxUnpinnedEntries
+                    prefs[KEY_CLIPBOARD_MAX_BYTES] = updated.clipboard.maxEntryBytes
+                    prefs[KEY_CLIPBOARD_RETENTION_DAYS] = updated.clipboard.retentionDays
+                    prefs[KEY_DATE_PRESET] = updated.dateFormatPreset.name
+                    prefs[KEY_TIME_PRESET] = updated.timeFormatPreset.name
                     prefs[KEY_INCOGNITO] = updated.incognitoMode
                 }
             }
@@ -179,10 +191,26 @@ class DataStoreSettingsRepository(
             activeProfileId = this[KEY_ACTIVE_PROFILE_ID] ?: 1L,
             rgbAnimationsEnabled = this[KEY_RGB_ANIMATED] ?: true
         )
+        val clipboard = ClipboardPreferences(
+            enabled = this[KEY_CLIPBOARD_ENABLED] ?: true,
+            maxUnpinnedEntries = (this[KEY_CLIPBOARD_MAX_ENTRIES] ?: 50).coerceIn(10, 200),
+            maxEntryBytes = (this[KEY_CLIPBOARD_MAX_BYTES] ?: 65_536).coerceIn(8_192, 262_144),
+            retentionDays = (this[KEY_CLIPBOARD_RETENTION_DAYS] ?: 30).coerceIn(0, 365)
+        )
+        val datePreset = this[KEY_DATE_PRESET]?.let { name ->
+            runCatching { DateFormatPreset.valueOf(name) }.getOrNull()
+        } ?: DateFormatPreset.MEDIUM_DATE
+        val timePreset = this[KEY_TIME_PRESET]?.let { name ->
+            runCatching { DateFormatPreset.valueOf(name) }.getOrNull()
+        } ?: DateFormatPreset.TIME_12
+
         return BasicKeyboardSettings(
             language = languagePrefs,
             typing = typing,
             appearance = appearance,
+            clipboard = clipboard,
+            dateFormatPreset = datePreset,
+            timeFormatPreset = timePreset,
             incognitoMode = this[KEY_INCOGNITO] ?: false
         )
     }
@@ -214,6 +242,12 @@ class DataStoreSettingsRepository(
         val KEY_ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val KEY_ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
         val KEY_RGB_ANIMATED = booleanPreferencesKey("rgb_animations_enabled")
+        val KEY_CLIPBOARD_ENABLED = booleanPreferencesKey("clipboard_enabled")
+        val KEY_CLIPBOARD_MAX_ENTRIES = intPreferencesKey("clipboard_max_entries")
+        val KEY_CLIPBOARD_MAX_BYTES = intPreferencesKey("clipboard_max_bytes")
+        val KEY_CLIPBOARD_RETENTION_DAYS = intPreferencesKey("clipboard_retention_days")
+        val KEY_DATE_PRESET = stringPreferencesKey("date_format_preset")
+        val KEY_TIME_PRESET = stringPreferencesKey("time_format_preset")
         val KEY_INCOGNITO = booleanPreferencesKey("incognito_mode")
     }
 }
@@ -236,6 +270,11 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
         ),
         appearance = raw.appearance.copy(
             activeThemeId = raw.appearance.activeThemeId.ifBlank { BuiltInThemes.Dark.id }
+        ),
+        clipboard = raw.clipboard.copy(
+            maxUnpinnedEntries = raw.clipboard.maxUnpinnedEntries.coerceIn(10, 200),
+            maxEntryBytes = raw.clipboard.maxEntryBytes.coerceIn(8_192, 262_144),
+            retentionDays = raw.clipboard.retentionDays.coerceIn(0, 365)
         )
     )
 }

@@ -38,8 +38,9 @@
 - **Status:** Implemented across `:core`, `:data`, `:ime`, `:ui`, and `:app` with exported Room schema `1.json`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `30` distinct unit test cases passing). Real-device SAF photo/font picking & RGB visual checks remain pending device/emulator attachment.
 - **Exit Gate:** Theme & profile switches apply immediately to the active keyboard without restart; contrast safeguards tested on bright/dark photos; corrupt image fallback verified.
 
-### Phase 5 — Productivity Suite
-- **Scope:** Room `ClipboardEntry` (indexed, paginated, FTS search, SHA-256 deduplication, pin/unpin, retention cleanup, `EXTRA_IS_SENSITIVE` guard), Snippets CRUD, Custom Shortcuts (`mymail`), quick Email/Phone entries (no Contacts access), Date/Time format insertion, dedicated Number panel, offline Emoji search & Recent/Frequent tracking, Kaomoji/Math/Currency symbols panel, local SAF-imported GIFs via `FileProvider` + `commitContent`.
+### Phase 5 — Productivity Suite — **BUILD & UNIT TESTS VERIFIED**
+- **Scope:** Room `ClipboardEntry` (indexed, paginated, search, SHA-256 deduplication, pin/unpin, retention cleanup, `EXTRA_IS_SENSITIVE` guard), Snippets CRUD, Custom Shortcuts (`mymail`), quick Email/Phone entries (no Contacts access), Date/Time format insertion, dedicated Number panel, offline Emoji search & Recent/Frequent tracking, Kaomoji/Math/Currency symbols panel, local SAF-imported GIFs via `FileProvider` + `commitContent`.
+- **Status:** Implemented across `:core`, `:data`, `:privacy`, `:ime`, `:ui`, and `:app` with Room `MIGRATION_1_2` & schema `2.json`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `34` distinct unit test cases passing). Instrumented Room migration & real-app `commitContent` GIF tests remain pending device/emulator attachment.
 - **Exit Gate:** Integration tests for Room pagination, deduplication, and `commitContent` MIME checks pass; all panels functional inside IME.
 
 ### Phase 6 — Offline Intelligence (Lightweight Tier)
