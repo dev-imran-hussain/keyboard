@@ -60,6 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -146,18 +147,38 @@ class SettingsActivity : ComponentActivity() {
             ?.provideSettingsDependencies()
             ?: fallbackDependencies()
 
-        val initialTab = when (intent?.getStringExtra("extra_start_tab")) {
+        val startExtra = intent?.getStringExtra("extra_start_tab")
+        val initialTab = when (startExtra) {
             "themes" -> SettingsTab.THEMES
             "productivity" -> SettingsTab.TOOLS
             "ai" -> SettingsTab.AI
+            "privacy", "modes" -> SettingsTab.SETTINGS
             else -> SettingsTab.HOME
         }
+        val initialMoreSubTab = when (startExtra) {
+            "privacy" -> MoreSettingsSubTab.PRIVACY
+            "modes" -> MoreSettingsSubTab.PROFILES
+            else -> MoreSettingsSubTab.LANGUAGES
+        }
+
+        val amoledColors = darkColorScheme(
+            primary = Color(0xFF2DD4BF),
+            onPrimary = Color(0xFF062422),
+            secondary = Color(0xFF38BDF8),
+            background = Color(0xFF0B0C0F),
+            surface = Color(0xFF14161B),
+            surfaceVariant = Color(0xFF1D2027),
+            onBackground = Color(0xFFF3F4F6),
+            onSurface = Color(0xFFF3F4F6),
+            onSurfaceVariant = Color(0xFFB5BAC4)
+        )
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = amoledColors) {
                 FastKeyboardSettingsApp(
                     deps = deps,
-                    initialTab = initialTab
+                    initialTab = initialTab,
+                    initialMoreSubTab = initialMoreSubTab
                 )
             }
         }
@@ -220,7 +241,8 @@ class SettingsActivity : ComponentActivity() {
 @Composable
 private fun FastKeyboardSettingsApp(
     deps: SettingsDependencies,
-    initialTab: SettingsTab
+    initialTab: SettingsTab,
+    initialMoreSubTab: MoreSettingsSubTab
 ) {
     var activeTab by remember { mutableStateOf(initialTab) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -321,6 +343,7 @@ private fun FastKeyboardSettingsApp(
                     settingsRepository = deps.settingsRepository,
                     profileRepository = deps.profileRepository,
                     clipboardRepository = deps.clipboardRepository,
+                    initialSubTab = initialMoreSubTab,
                     onShowMessage = showMessage
                 )
             }
@@ -333,9 +356,10 @@ private fun LanguagesAndProfilesContainer(
     settingsRepository: SettingsRepository,
     profileRepository: ProfileRepository,
     clipboardRepository: ClipboardRepository,
+    initialSubTab: MoreSettingsSubTab,
     onShowMessage: (String) -> Unit
 ) {
-    var subTab by remember { mutableStateOf(MoreSettingsSubTab.LANGUAGES) }
+    var subTab by remember(initialSubTab) { mutableStateOf(initialSubTab) }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier

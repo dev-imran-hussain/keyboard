@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-rc1-ui] — 2026-12-08
+### Changed
+- **AMOLED Dark UI & Feature Hub Redesign:**
+  - Updated `BuiltInThemes.Dark` and `KeyboardThemeTokens.DefaultDark` to a deep AMOLED dark palette (`#0B0C0F` background, `#23262D` matte charcoal keys, `#191C22` functional keys, `#137E7A` teal accent, borderless keys with subtle depth shadow in `KeyRenderer`).
+  - Upgraded `KeyPopupController` with a taller capsule key preview and clean rounded alternates bar.
+  - Rebuilt `ToolbarSuggestionView` into a sleek two-tier Canvas strip: adaptive top strip (`✨ Rewrite`, `abc Grammar`, `📝 Summarize`, `文A Translate` pills, live suggestion candidates + `×` dismiss, or Incognito/Voice banner) over a clean minimalist bottom action row (4-dot Grid Hub, Mic, Emoji, Clipboard, AI Assistant, `123`, Language switcher, Themes/Gaming).
+  - Restructured `ProductivityPanelHost` with a context-aware bottom footer bar (`⌨` back, active accent underline, `⌫` in Emoji/Symbols), category icon row + 7-column Emoji grid, elevated multi-line Clipboard cards, `+ Add Snippets` card, clean AI Assistant cards, and a 4-column **Feature Hub Grid** (`PanelMode.MODES`) grouping all 12 tools alongside the Layout Form Factor switcher and Privacy/Incognito toggles.
+  - Applied matching AMOLED dark palette and `"privacy"`/`"modes"` deep-tab routing to `SettingsActivity`.
+
 ## [1.0.0-rc1] — 2026-12-08
 ### Added & Verified (Phase 10 — Final QA & Release Candidate)
 - **Versioning & Release Signing:** Bumped application version to `versionCode = 10` (`versionName = "1.0.0-rc1"`) in `app/build.gradle.kts` with optional release keystore support via `keystore.properties` or `FASTKEYBOARD_KEYSTORE_*` environment variables (and ignored `keystore.properties` in `.gitignore`).

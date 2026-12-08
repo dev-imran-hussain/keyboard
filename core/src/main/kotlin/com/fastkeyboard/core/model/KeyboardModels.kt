@@ -198,14 +198,15 @@ data class KeyboardThemeTokens(
             name = "Midnight Dark",
             type = ThemeType.DARK,
             isBuiltIn = true,
-            backgroundColor = 0xFF141619.toInt(),
-            keyBackgroundColor = 0xFF282C33.toInt(),
-            functionalKeyBackgroundColor = 0xFF1E2228.toInt(),
-            keyPressedColor = 0xFF3E4552.toInt(),
-            keyTextColor = 0xFFF2F4F8.toInt(),
-            functionalKeyTextColor = 0xFFD0D5DD.toInt(),
-            accentColor = 0xFF4F8EF7.toInt(),
-            keyBorderColor = 0x33FFFFFF
+            showKeyBorders = false,
+            backgroundColor = 0xFF0B0C0F.toInt(),
+            keyBackgroundColor = 0xFF23262D.toInt(),
+            functionalKeyBackgroundColor = 0xFF191C22.toInt(),
+            keyPressedColor = 0xFF343842.toInt(),
+            keyTextColor = 0xFFF3F4F6.toInt(),
+            functionalKeyTextColor = 0xFFB8BEC8.toInt(),
+            accentColor = 0xFF137E7A.toInt(),
+            keyBorderColor = 0x22FFFFFF
         ).toTokens()
     }
 }
@@ -216,14 +217,15 @@ object BuiltInThemes {
         name = "Midnight Dark",
         type = ThemeType.DARK,
         isBuiltIn = true,
-        backgroundColor = 0xFF141619.toInt(),
-        keyBackgroundColor = 0xFF282C33.toInt(),
-        functionalKeyBackgroundColor = 0xFF1E2228.toInt(),
-        keyPressedColor = 0xFF3E4552.toInt(),
-        keyTextColor = 0xFFF2F4F8.toInt(),
-        functionalKeyTextColor = 0xFFD0D5DD.toInt(),
-        accentColor = 0xFF4F8EF7.toInt(),
-        keyBorderColor = 0x33FFFFFF
+        showKeyBorders = false,
+        backgroundColor = 0xFF0B0C0F.toInt(),
+        keyBackgroundColor = 0xFF23262D.toInt(),
+        functionalKeyBackgroundColor = 0xFF191C22.toInt(),
+        keyPressedColor = 0xFF343842.toInt(),
+        keyTextColor = 0xFFF3F4F6.toInt(),
+        functionalKeyTextColor = 0xFFB8BEC8.toInt(),
+        accentColor = 0xFF137E7A.toInt(),
+        keyBorderColor = 0x22FFFFFF
     )
 
     val Light = ThemeConfig(

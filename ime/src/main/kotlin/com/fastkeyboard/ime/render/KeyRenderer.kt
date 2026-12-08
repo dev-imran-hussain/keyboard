@@ -34,6 +34,11 @@ class KeyRenderer(
     private val bgScrimPaint = Paint().apply { style = Paint.Style.FILL }
 
     private val keyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x3A000000
+    }
+    private val shadowRectScratch = RectF()
     private val functionalKeyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pressedKeyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val accentKeyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -305,6 +310,10 @@ class KeyRenderer(
             else -> keyBgPaint
         }
 
+        if (!isPressed && !theme.showKeyBorders && theme.keyTransparency < 0.35f) {
+            shadowRectScratch.set(rect.left, rect.top + 1.2f * density, rect.right, rect.bottom + 1.4f * density)
+            canvas.drawRoundRect(shadowRectScratch, cornerRadiusPx, cornerRadiusPx, keyShadowPaint)
+        }
         canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, bgPaint)
 
         if (theme.showKeyBorders || (theme.isRgbAnimated && rgbHue >= 0f)) {
@@ -411,12 +420,12 @@ class KeyRenderer(
                 ShiftState.SHIFTED_ONCE -> "⬆"
                 ShiftState.CAPS_LOCK -> "⇪"
             }
-            KeyType.LANGUAGE_SWITCH -> state.activeLanguage.displayLabel
+            KeyType.LANGUAGE_SWITCH -> "🌐"
             KeyType.SPACE -> when {
                 !suppressCursorHighlight && state.isCursorGestureActive -> "◀ Cursor ▶"
                 state.isIncognito -> "Incognito"
                 state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINDI -> "हिन्दी"
-                state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINGLISH -> "Hinglish"
+                state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINGLISH -> "En/Hi"
                 else -> "English"
             }
             KeyType.CHARACTER -> if (state.isUppercaseActive) spec.shiftedLabel else spec.primaryLabel

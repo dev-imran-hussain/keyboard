@@ -1,6 +1,7 @@
 package com.fastkeyboard.ime.view
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -30,12 +31,14 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /**
- * Native ViewGroup panel host rendered inside InputMethodService for productivity tools:
- * - Emoji (categories, Recent/Frequent, inline search)
+ * Well-structured AMOLED dark ViewGroup host for all FastKeyboard panels:
+ * - Emoji (search + category icons + 7-col grid + backspace footer)
  * - Kaomoji & Symbols (Math, Currency, Arrows)
- * - Clipboard History (paged, search, pin/unpin, delete, clear unpinned)
- * - Snippets, Quick Email/Phone, Date & Time insertion
- * - Local Offline GIFs (via commitContent)
+ * - Local Offline GIFs (via FileProvider + commitContent)
+ * - Clipboard History (elevated rounded cards + quick Pin/Del/Search)
+ * - Snippets, Contacts, Date & Time
+ * - Offline AI Assistant (Grammar, Rewrite, Summarize, Translate)
+ * - Feature Hub & Modes (4-column icon grid + Form Factor selector + quick toggles)
  */
 class ProductivityPanelHost(
     context: Context,
@@ -48,6 +51,7 @@ class ProductivityPanelHost(
         fun onClearInlineSearch()
         fun onInsertText(text: String)
         fun onInsertEmoji(emoji: String)
+        fun onBackspaceKey()
         fun onPasteClipboard(item: ClipboardItem)
         fun onTogglePinClipboard(item: ClipboardItem)
         fun onDeleteClipboard(id: Long)
@@ -55,6 +59,8 @@ class ProductivityPanelHost(
         fun onLoadMoreClipboard()
         fun onSendGif(item: LocalGifItem)
         fun onOpenSettingsProductivity()
+        fun onOpenSettingsThemes()
+        fun onOpenSettingsPrivacy()
         fun onRunAiGrammar()
         fun onRunAiSentenceCorrection()
         fun onRunAiSummarize()
@@ -63,9 +69,12 @@ class ProductivityPanelHost(
         fun onAcceptAiSuggestion(replacement: String, replaceSelectionOnly: Boolean, replaceCharCount: Int)
         fun onDiscardAiSuggestion()
         fun onOpenModelManager()
+        fun onTriggerVoice()
+        fun onToggleNumberPad()
         fun onSetFormFactor(formFactor: LayoutFormFactor)
         fun onToggleGamingMode(enabled: Boolean)
         fun onToggleCursorGesture(enabled: Boolean)
+        fun onToggleIncognitoMode(enabled: Boolean)
     }
 
     data class AiPanelState(
@@ -87,14 +96,14 @@ class ProductivityPanelHost(
     private var inlineSearchActive = false
     private var searchQuery = ""
 
-    private var selectedEmojiCategory: EmojiCategory? = null // null = Recent/Frequent
+    private var selectedEmojiCategory: EmojiCategory? = null
     private var selectedSymbolGroup: SymbolGroup = SymbolGroup.KAOMOJI
 
-    private val headerBar: LinearLayout
     private val searchBanner: LinearLayout
     private val searchBannerText: TextView
     private val contentScroll: ScrollView
     private val contentColumn: LinearLayout
+    private val bottomBar: LinearLayout
 
     // Cached state snapshots
     private var recentEmojis: List<String> = emptyList()
@@ -110,50 +119,43 @@ class ProductivityPanelHost(
     private var supportsGifContent: Boolean = false
     private var aiPanelState: AiPanelState = AiPanelState()
     private var advancedModes: AdvancedModePreferences = AdvancedModePreferences()
+    private var isIncognitoActive: Boolean = false
 
     init {
         orientation = VERTICAL
-        setPadding(dp(6), dp(4), dp(6), dp(6))
-
-        headerBar = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val headerScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(headerBar)
-        }
-        addView(headerScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        setPadding(dp(8), dp(4), dp(8), dp(4))
 
         searchBanner = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
         }
         searchBannerText = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-        val clearSearchBtn = makeSmallButton("Clear") {
-            callbacks.onClearInlineSearch()
-        }
-        val doneSearchBtn = makeSmallButton("Done") {
-            callbacks.onToggleInlineSearch(false)
+            setPadding(dp(4), dp(4), dp(6), dp(4))
         }
         searchBanner.addView(searchBannerText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        searchBanner.addView(clearSearchBtn)
-        searchBanner.addView(doneSearchBtn)
+        searchBanner.addView(makeSmallButton("Clear") { callbacks.onClearInlineSearch() })
+        searchBanner.addView(makeSmallButton("Done") { callbacks.onToggleInlineSearch(false) })
         addView(searchBanner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         contentColumn = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(0, dp(4), 0, dp(4))
+            setPadding(0, dp(2), 0, dp(6))
         }
         contentScroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
             addView(contentColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(200)))
+        addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(230)))
+
+        bottomBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(2))
+        }
+        addView(bottomBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
 
         applyTheme(theme)
     }
@@ -161,6 +163,7 @@ class ProductivityPanelHost(
     fun applyTheme(newTheme: KeyboardThemeTokens) {
         theme = newTheme
         setBackgroundColor(newTheme.backgroundColor)
+        searchBanner.background = roundedBox(newTheme.functionalKeyBackgroundColor, cornerDp = 16f)
         searchBannerText.setTextColor(newTheme.keyTextColor)
         renderCurrentPanel()
     }
@@ -172,17 +175,13 @@ class ProductivityPanelHost(
         visibility = if (mode == PanelMode.NONE) View.GONE else View.VISIBLE
         if (mode == PanelMode.NONE) return
 
-        // Compact height when inline search is open so KeyboardView stays visible underneath
         val scrollLp = contentScroll.layoutParams as LayoutParams
-        scrollLp.height = if (inlineSearch) dp(104) else dp(204)
+        scrollLp.height = if (inlineSearch) dp(112) else dp(236)
         contentScroll.layoutParams = scrollLp
 
+        bottomBar.visibility = if (inlineSearch) View.GONE else View.VISIBLE
         searchBanner.visibility = if (inlineSearch) View.VISIBLE else View.GONE
-        searchBannerText.text = if (query.isEmpty()) {
-            "Type below to filter..."
-        } else {
-            "Filter: $query"
-        }
+        searchBannerText.text = if (query.isEmpty()) "Type below to filter..." else "🔍  $query"
 
         renderCurrentPanel()
     }
@@ -224,70 +223,131 @@ class ProductivityPanelHost(
         if (activePanel == PanelMode.AI_ASSISTANT) renderCurrentPanel()
     }
 
-    fun updateAdvancedModes(prefs: AdvancedModePreferences) {
+    fun updateAdvancedModes(prefs: AdvancedModePreferences, incognitoActive: Boolean = isIncognitoActive) {
         advancedModes = prefs
+        isIncognitoActive = incognitoActive
         if (activePanel == PanelMode.MODES) renderCurrentPanel()
     }
 
     private fun renderCurrentPanel() {
         if (activePanel == PanelMode.NONE) return
-        rebuildHeaderTabs()
         contentColumn.removeAllViews()
+        rebuildBottomBar()
 
         when (activePanel) {
             PanelMode.EMOJI -> renderEmojiPanel()
             PanelMode.KAOMOJI_SYMBOLS -> renderKaomojiPanel()
+            PanelMode.GIF -> renderGifPanel()
             PanelMode.CLIPBOARD -> renderClipboardPanel()
             PanelMode.SNIPPETS -> renderSnippetsPanel()
-            PanelMode.GIF -> renderGifPanel()
             PanelMode.AI_ASSISTANT -> renderAiAssistantPanel()
-            PanelMode.MODES -> renderModesPanel()
+            PanelMode.MODES -> renderHubAndModesPanel()
             PanelMode.NONE -> Unit
         }
     }
 
-    private fun rebuildHeaderTabs() {
-        headerBar.removeAllViews()
-        headerBar.addView(makeTabChip("ABC", selected = false) { callbacks.onSwitchPanel(PanelMode.NONE) })
-        headerBar.addView(makeTabChip("Emoji", selected = activePanel == PanelMode.EMOJI) {
-            callbacks.onSwitchPanel(PanelMode.EMOJI)
+    private fun rebuildBottomBar() {
+        bottomBar.removeAllViews()
+        bottomBar.addView(makeFooterTab("⌨", selected = false) {
+            callbacks.onSwitchPanel(PanelMode.NONE)
         })
-        headerBar.addView(makeTabChip("Kaomoji", selected = activePanel == PanelMode.KAOMOJI_SYMBOLS) {
-            callbacks.onSwitchPanel(PanelMode.KAOMOJI_SYMBOLS)
-        })
-        headerBar.addView(makeTabChip("GIF", selected = activePanel == PanelMode.GIF) {
-            callbacks.onSwitchPanel(PanelMode.GIF)
-        })
-        headerBar.addView(makeTabChip("Clipboard", selected = activePanel == PanelMode.CLIPBOARD) {
-            callbacks.onSwitchPanel(PanelMode.CLIPBOARD)
-        })
-        headerBar.addView(makeTabChip("Snippets", selected = activePanel == PanelMode.SNIPPETS) {
-            callbacks.onSwitchPanel(PanelMode.SNIPPETS)
-        })
-        headerBar.addView(makeTabChip("AI", selected = activePanel == PanelMode.AI_ASSISTANT) {
-            callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
-        })
-        headerBar.addView(makeTabChip("Modes", selected = activePanel == PanelMode.MODES) {
-            callbacks.onSwitchPanel(PanelMode.MODES)
-        })
+
+        when (activePanel) {
+            PanelMode.EMOJI,
+            PanelMode.KAOMOJI_SYMBOLS,
+            PanelMode.GIF -> {
+                bottomBar.addView(makeFooterTab("😊", selected = activePanel == PanelMode.EMOJI) {
+                    callbacks.onSwitchPanel(PanelMode.EMOJI)
+                })
+                bottomBar.addView(makeFooterTab("☺ Symbols", selected = activePanel == PanelMode.KAOMOJI_SYMBOLS) {
+                    callbacks.onSwitchPanel(PanelMode.KAOMOJI_SYMBOLS)
+                })
+                bottomBar.addView(makeFooterTab("GIF", selected = activePanel == PanelMode.GIF) {
+                    callbacks.onSwitchPanel(PanelMode.GIF)
+                })
+                bottomBar.addView(makeFooterTab("⌫", selected = false) {
+                    callbacks.onBackspaceKey()
+                })
+            }
+
+            PanelMode.CLIPBOARD,
+            PanelMode.SNIPPETS -> {
+                bottomBar.addView(makeFooterTab("Clipboard", selected = activePanel == PanelMode.CLIPBOARD) {
+                    callbacks.onSwitchPanel(PanelMode.CLIPBOARD)
+                })
+                bottomBar.addView(makeFooterTab("Snippets", selected = activePanel == PanelMode.SNIPPETS) {
+                    callbacks.onSwitchPanel(PanelMode.SNIPPETS)
+                })
+                bottomBar.addView(makeFooterTab("⚙ Manage", selected = false) {
+                    callbacks.onOpenSettingsProductivity()
+                })
+            }
+
+            PanelMode.MODES,
+            PanelMode.AI_ASSISTANT -> {
+                bottomBar.addView(makeFooterTab("All Tools", selected = activePanel == PanelMode.MODES) {
+                    callbacks.onSwitchPanel(PanelMode.MODES)
+                })
+                bottomBar.addView(makeFooterTab("✨ AI", selected = activePanel == PanelMode.AI_ASSISTANT) {
+                    callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
+                })
+                bottomBar.addView(makeFooterTab("Themes", selected = false) {
+                    callbacks.onOpenSettingsThemes()
+                })
+                bottomBar.addView(makeFooterTab("Settings", selected = false) {
+                    callbacks.onOpenSettingsProductivity()
+                })
+            }
+
+            PanelMode.NONE -> Unit
+        }
+    }
+
+    private fun makeFooterTab(label: String, selected: Boolean, onClick: () -> Unit): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            layoutParams = lp
+            setOnClickListener { onClick() }
+
+            val txt = TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(if (selected) theme.keyTextColor else theme.functionalKeyTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            addView(txt, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+            val indicator = View(context).apply {
+                setBackgroundColor(if (selected) theme.accentColor else Color.TRANSPARENT)
+            }
+            addView(indicator, LayoutParams(dp(28), dp(3)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+        }
     }
 
     private fun renderEmojiPanel() {
         val catRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         catRow.addView(
             makeTabChip(
-                if (inlineSearchActive) "Close 🔍" else "Search 🔍",
+                if (inlineSearchActive) "Close" else "🔍 Search",
                 selected = inlineSearchActive
             ) {
                 callbacks.onToggleInlineSearch(!inlineSearchActive)
             }
         )
-        catRow.addView(makeTabChip("Recent", selected = selectedEmojiCategory == null && !inlineSearchActive) {
+        catRow.addView(makeCategoryIconChip("🕒", selected = selectedEmojiCategory == null && !inlineSearchActive) {
             selectedEmojiCategory = null
             renderCurrentPanel()
         })
         EmojiCategory.entries.forEach { cat ->
-            catRow.addView(makeTabChip(cat.label, selected = selectedEmojiCategory == cat && !inlineSearchActive) {
+            val icon = categoryIconFor(cat)
+            catRow.addView(makeCategoryIconChip(icon, selected = selectedEmojiCategory == cat && !inlineSearchActive) {
                 selectedEmojiCategory = cat
                 renderCurrentPanel()
             })
@@ -299,7 +359,7 @@ class ProductivityPanelHost(
         contentColumn.addView(catScroll)
 
         if (inlineSearchActive || searchQuery.isNotBlank()) {
-            val matches = EmojiCatalog.search(searchQuery, limit = 42).map { it.glyph }
+            val matches = EmojiCatalog.search(searchQuery, limit = 49).map { it.glyph }
             if (matches.isEmpty()) {
                 contentColumn.addView(makeInfoText("No matching emojis for \"$searchQuery\""))
             } else {
@@ -311,19 +371,36 @@ class ProductivityPanelHost(
         val cat = selectedEmojiCategory
         if (cat == null) {
             if (recentEmojis.isNotEmpty()) {
-                contentColumn.addView(makeSectionLabel("Recently Used"))
-                addEmojiGrid(recentEmojis.take(16))
+                contentColumn.addView(makeSectionLabel("Recent"))
+                addEmojiGrid(recentEmojis.take(14))
             }
             if (frequentEmojis.isNotEmpty()) {
-                contentColumn.addView(makeSectionLabel("Frequently Used"))
-                addEmojiGrid(frequentEmojis.take(16))
+                contentColumn.addView(makeSectionLabel("Frequent"))
+                addEmojiGrid(frequentEmojis.take(14))
             }
             if (recentEmojis.isEmpty() && frequentEmojis.isEmpty()) {
                 contentColumn.addView(makeSectionLabel("Popular"))
-                addEmojiGrid(EmojiCatalog.all.take(24).map { it.glyph })
+                addEmojiGrid(EmojiCatalog.all.take(28).map { it.glyph })
             }
         } else {
+            contentColumn.addView(makeSectionLabel(cat.label))
             addEmojiGrid(EmojiCatalog.byCategory(cat).map { it.glyph })
+        }
+    }
+
+    private fun categoryIconFor(cat: EmojiCategory): String {
+        val first = EmojiCatalog.byCategory(cat).firstOrNull()?.glyph
+        return first ?: cat.label.take(2)
+    }
+
+    private fun makeCategoryIconChip(icon: String, selected: Boolean, onClick: () -> Unit): TextView {
+        return TextView(context).apply {
+            text = icon
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            background = if (selected) roundedBox(theme.accentColor, cornerDp = 14f) else null
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            setOnClickListener { onClick() }
         }
     }
 
@@ -338,7 +415,7 @@ class ProductivityPanelHost(
                     val btn = TextView(context).apply {
                         text = item
                         gravity = Gravity.CENTER
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
                         setPadding(dp(2), dp(6), dp(2), dp(6))
                         setOnClickListener { callbacks.onInsertEmoji(item) }
                     }
@@ -376,7 +453,7 @@ class ProductivityPanelHost(
                 if (glyph != null) {
                     val cell = makeKeyTile(glyph) { callbacks.onInsertText(glyph) }
                     row.addView(cell, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                        setMargins(dp(2), dp(2), dp(2), dp(2))
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
                     })
                 } else {
                     row.addView(View(context), LayoutParams(0, 1, 1f))
@@ -388,69 +465,83 @@ class ProductivityPanelHost(
     }
 
     private fun renderClipboardPanel() {
-        val actionBar = LinearLayout(context).apply {
+        val topBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(2), dp(2), dp(4))
         }
-        actionBar.addView(makeTabChip(if (inlineSearchActive) "Close 🔍" else "Search 🔍", inlineSearchActive) {
+        topBar.addView(
+            makeSectionLabel("Clipboard History").apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(theme.keyTextColor)
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        topBar.addView(makeTabChip(if (inlineSearchActive) "Close" else "🔍 Search", inlineSearchActive) {
             callbacks.onToggleInlineSearch(!inlineSearchActive)
         })
-        actionBar.addView(makeTabChip("Clear Unpinned", false) {
+        topBar.addView(makeTabChip("Clear", false) {
             callbacks.onClearUnpinnedClipboard()
         })
-        actionBar.addView(makeTabChip("Settings", false) {
-            callbacks.onOpenSettingsProductivity()
-        })
-        contentColumn.addView(actionBar)
+        contentColumn.addView(topBar)
 
         if (isClipboardPaused) {
-            contentColumn.addView(makeInfoText("Clipboard capture is paused in Incognito or Password mode."))
-        } else {
-            contentColumn.addView(
-                makeInfoText("OS privacy note: only clips copied while FastKeyboard is active are captured.")
-            )
+            contentColumn.addView(makeBannerCard("🕶 Clipboard capture is paused in Incognito or Password mode."))
         }
 
         if (clipboardItems.isEmpty()) {
-            contentColumn.addView(makeInfoText("No saved clipboard entries yet."))
+            contentColumn.addView(makeBannerCard("No clipboard entries yet. Text copied while FastKeyboard is active appears here."))
             return
         }
 
         clipboardItems.forEach { item ->
             val card = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = roundedBox(theme.keyBackgroundColor)
-                setPadding(dp(8), dp(6), dp(6), dp(6))
+                orientation = VERTICAL
+                background = roundedBox(theme.keyBackgroundColor, cornerDp = 12f)
+                setPadding(dp(12), dp(10), dp(12), dp(8))
             }
             val textView = TextView(context).apply {
-                text = if (item.isPinned) "📌 ${item.content}" else item.content
-                maxLines = 2
+                text = if (item.isPinned) "📌  ${item.content}" else item.content
+                maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(theme.keyTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setOnClickListener { callbacks.onPasteClipboard(item) }
             }
-            val pinBtn = makeSmallButton(if (item.isPinned) "Unpin" else "Pin") {
+            card.addView(textView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            val footerRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            footerRow.addView(makeSmallButton("Paste") { callbacks.onPasteClipboard(item) })
+            footerRow.addView(makeSmallButton(if (item.isPinned) "Unpin" else "Pin") {
                 callbacks.onTogglePinClipboard(item)
-            }
-            val delBtn = makeSmallButton("Del") {
-                callbacks.onDeleteClipboard(item.id)
-            }
-            card.addView(textView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            card.addView(pinBtn)
-            card.addView(delBtn)
+            })
+            footerRow.addView(View(context), LayoutParams(0, 1, 1f))
+            footerRow.addView(makeSmallButton("Delete") { callbacks.onDeleteClipboard(item.id) })
+            card.addView(footerRow)
+
             contentColumn.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(2), dp(3), dp(2), dp(3))
+                setMargins(dp(2), dp(4), dp(2), dp(4))
             })
         }
 
         if (hasMoreClipboard) {
-            contentColumn.addView(makeTabChip("Load More", false) { callbacks.onLoadMoreClipboard() })
+            contentColumn.addView(makeTabChip("Load More Clips", false) { callbacks.onLoadMoreClipboard() })
         }
     }
 
     private fun renderSnippetsPanel() {
+        val addCard = makeKeyTile("+ Add Snippets, Shortcuts & Quick Info") {
+            callbacks.onOpenSettingsProductivity()
+        }
+        addCard.background = roundedBox(theme.functionalKeyBackgroundColor, cornerDp = 12f)
+        contentColumn.addView(addCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(2), dp(3), dp(2), dp(6))
+        })
+
         val now = ZonedDateTime.now()
         val formattedDate = runCatching { now.format(DateTimeFormatter.ofPattern(datePreset.pattern)) }
             .getOrDefault(datePreset.label)
@@ -477,24 +568,21 @@ class ProductivityPanelHost(
                     callbacks.onInsertText(contact.value)
                 }
                 contentColumn.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                    setMargins(dp(2), dp(3), dp(2), dp(3))
                 })
             }
         }
 
         contentColumn.addView(makeSectionLabel("Snippets"))
         if (snippets.isEmpty()) {
-            contentColumn.addView(makeInfoText("No snippets saved yet. Add snippets, shortcuts, or email/phone in Settings."))
-            contentColumn.addView(makeTabChip("Manage Snippets & Shortcuts", false) {
-                callbacks.onOpenSettingsProductivity()
-            })
+            contentColumn.addView(makeInfoText("No snippets saved yet. Tap '+ Add Snippets' above to create reusable text."))
         } else {
             snippets.forEach { snippet ->
                 val tile = makeKeyTile("${snippet.title} — ${snippet.content}") {
                     callbacks.onInsertText(snippet.content)
                 }
                 contentColumn.addView(tile, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                    setMargins(dp(2), dp(3), dp(2), dp(3))
                 })
             }
         }
@@ -502,16 +590,19 @@ class ProductivityPanelHost(
 
     private fun renderGifPanel() {
         contentColumn.addView(
-            makeInfoText("Offline GIF library: only user-imported local GIFs are stored (zero online GIF APIs).")
+            makeBannerCard("Offline GIF Vault: Only local GIFs imported by you are stored (no online GIF search).")
         )
         if (!supportsGifContent) {
             contentColumn.addView(
-                makeInfoText("Target field does not advertise image/gif support; tapping a GIF may be ignored by this app.")
+                makeInfoText("Note: Current text box does not advertise image/gif insertion.")
             )
         }
-        contentColumn.addView(makeTabChip("Import / Manage Local GIFs", false) {
-            callbacks.onOpenSettingsProductivity()
-        })
+        contentColumn.addView(
+            makeKeyTile("+ Import / Manage Local GIFs") { callbacks.onOpenSettingsProductivity() },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(2), dp(4), dp(2), dp(6))
+            }
+        )
 
         if (localGifs.isEmpty()) {
             contentColumn.addView(makeInfoText("No local GIFs imported yet."))
@@ -520,7 +611,7 @@ class ProductivityPanelHost(
 
         localGifs.forEach { gif ->
             val kb = (gif.sizeBytes / 1024L).coerceAtLeast(1L)
-            val tile = makeKeyTile("🎞 ${gif.displayName} (${kb} KB)") {
+            val tile = makeKeyTile("🎞  ${gif.displayName} ($kb KB)") {
                 callbacks.onSendGif(gif)
             }
             contentColumn.addView(tile, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -531,25 +622,26 @@ class ProductivityPanelHost(
 
     private fun renderAiAssistantPanel() {
         val state = aiPanelState
-        val sourceHeader = if (state.isFromSelection) "Selected text:" else "Recent text before cursor:"
-        contentColumn.addView(makeSectionLabel(sourceHeader))
+        contentColumn.addView(
+            makeSectionLabel(if (state.isFromSelection) "Selected Text" else "Text Before Cursor")
+        )
         val preview = if (state.sourceText.isBlank()) {
-            "(Type or select text in the app to analyze offline)"
+            "(Type or select text in the app to check grammar, rewrite, summarize, or translate offline)"
         } else {
             state.sourceText
         }
-        contentColumn.addView(makeInfoText(preview))
+        contentColumn.addView(makeBannerCard(preview))
 
         val actionRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         actionRow.addView(makeKeyTile("Grammar") { callbacks.onRunAiGrammar() },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-        actionRow.addView(makeKeyTile("Improve") { callbacks.onRunAiSentenceCorrection() },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
+        actionRow.addView(makeKeyTile("Rewrite") { callbacks.onRunAiSentenceCorrection() },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
         actionRow.addView(makeKeyTile("Summarize") { callbacks.onRunAiSummarize() },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
         actionRow.addView(makeKeyTile("${state.sourceLangCode.uppercase()}→${state.targetLangCode.uppercase()}") {
             callbacks.onRunAiTranslate()
-        }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
         contentColumn.addView(actionRow)
 
         val utilRow = LinearLayout(context).apply { orientation = HORIZONTAL }
@@ -562,13 +654,13 @@ class ProductivityPanelHost(
         contentColumn.addView(utilRow)
 
         if (state.isLoading) {
-            contentColumn.addView(makeInfoText("Running offline AI analysis..."))
+            contentColumn.addView(makeBannerCard("Running offline AI analysis..."))
             return
         }
 
         val unavailable = state.unavailableMessage
         if (unavailable != null) {
-            contentColumn.addView(makeInfoText(unavailable))
+            contentColumn.addView(makeBannerCard(unavailable))
             if (state.showOpenModelManager) {
                 contentColumn.addView(makeTabChip("Open Model Manager", true) {
                     callbacks.onOpenModelManager()
@@ -583,7 +675,7 @@ class ProductivityPanelHost(
             val resultBox = makeKeyTile(result) {}
             resultBox.maxLines = 4
             contentColumn.addView(resultBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(2), dp(3), dp(2), dp(3))
+                setMargins(dp(2), dp(3), dp(2), dp(4))
             })
             state.notes.take(3).forEach { note ->
                 contentColumn.addView(makeInfoText("• $note"))
@@ -599,8 +691,58 @@ class ProductivityPanelHost(
         }
     }
 
-    private fun renderModesPanel() {
-        contentColumn.addView(makeSectionLabel("Keyboard Layout Mode"))
+    private data class HubTile(
+        val icon: String,
+        val label: String,
+        val active: Boolean = false,
+        val onClick: () -> Unit
+    )
+
+    private fun renderHubAndModesPanel() {
+        contentColumn.addView(makeSectionLabel("FastKeyboard Feature Hub"))
+        val tiles = listOf(
+            HubTile("🎨", "Themes") { callbacks.onOpenSettingsThemes() },
+            HubTile("📋", "Clipboard") { callbacks.onSwitchPanel(PanelMode.CLIPBOARD) },
+            HubTile("⚡", "Snippets") { callbacks.onSwitchPanel(PanelMode.SNIPPETS) },
+            HubTile("😊", "Emoji") { callbacks.onSwitchPanel(PanelMode.EMOJI) },
+            HubTile("文A", "Translate") {
+                callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
+                callbacks.onRunAiTranslate()
+            },
+            HubTile("✨", "AI Assistant") { callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT) },
+            HubTile("🎙", "Voice") { callbacks.onTriggerVoice() },
+            HubTile("🔢", "NumPad") { callbacks.onToggleNumberPad() },
+            HubTile("◀▶", if (advancedModes.cursorGestureEnabled) "Cursor ON" else "Cursor OFF", advancedModes.cursorGestureEnabled) {
+                callbacks.onToggleCursorGesture(!advancedModes.cursorGestureEnabled)
+            },
+            HubTile("🎮", if (advancedModes.gamingModeEnabled) "Gaming ON" else "Gaming", advancedModes.gamingModeEnabled) {
+                callbacks.onToggleGamingMode(!advancedModes.gamingModeEnabled)
+            },
+            HubTile("🕶", if (isIncognitoActive) "Incognito ON" else "Incognito", isIncognitoActive) {
+                callbacks.onToggleIncognitoMode(!isIncognitoActive)
+            },
+            HubTile("⚙", "Settings") { callbacks.onOpenSettingsProductivity() }
+        )
+
+        val cols = 4
+        var idx = 0
+        while (idx < tiles.size) {
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (c in 0 until cols) {
+                val tile = tiles.getOrNull(idx + c)
+                if (tile != null) {
+                    row.addView(makeHubGridTile(tile), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(3), dp(4), dp(3), dp(4))
+                    })
+                } else {
+                    row.addView(View(context), LayoutParams(0, 1, 1f))
+                }
+            }
+            contentColumn.addView(row)
+            idx += cols
+        }
+
+        contentColumn.addView(makeSectionLabel("Layout Form Factor"))
         val layoutScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
         }
@@ -613,47 +755,64 @@ class ProductivityPanelHost(
         layoutScroll.addView(layoutRow)
         contentColumn.addView(layoutScroll)
 
-        contentColumn.addView(makeSectionLabel("Gaming & Precision Controls"))
-        val toggleRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        toggleRow.addView(
-            makeTabChip(
-                if (advancedModes.gamingModeEnabled) "🎮 Gaming Mode: ON" else "🎮 Gaming Mode: OFF",
-                selected = advancedModes.gamingModeEnabled
-            ) {
-                callbacks.onToggleGamingMode(!advancedModes.gamingModeEnabled)
-            }
-        )
-        toggleRow.addView(
-            makeTabChip(
-                if (advancedModes.cursorGestureEnabled) "◀ Cursor Drag ▶: ON" else "Cursor Drag: OFF",
-                selected = advancedModes.cursorGestureEnabled
-            ) {
-                callbacks.onToggleCursorGesture(!advancedModes.cursorGestureEnabled)
-            }
-        )
-        contentColumn.addView(toggleRow)
-
         contentColumn.addView(
-            makeInfoText(
-                "Gaming Mode suppresses key popups, RGB animations, and background AI suggestions. " +
-                    "Drag horizontally on the Spacebar for precision cursor control."
-            )
-        )
-
-        contentColumn.addView(
-            makeTabChip("Configure Width, Split Gap & Profiles", selected = false) {
-                callbacks.onOpenSettingsProductivity()
+            makeTabChip("Privacy & Data Hygiene", selected = false) {
+                callbacks.onOpenSettingsPrivacy()
             }
         )
+    }
+
+    private fun makeHubGridTile(tile: HubTile): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            setOnClickListener { tile.onClick() }
+
+            val iconBox = TextView(context).apply {
+                text = tile.icon
+                gravity = Gravity.CENTER
+                setTextColor(theme.keyTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                background = roundedBox(
+                    if (tile.active) theme.accentColor else theme.keyBackgroundColor,
+                    cornerDp = 12f
+                )
+            }
+            addView(iconBox, LayoutParams(dp(46), dp(42)))
+
+            val title = TextView(context).apply {
+                text = tile.label
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setTextColor(if (tile.active) theme.keyTextColor else theme.functionalKeyTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setPadding(0, dp(3), 0, 0)
+            }
+            addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun makeBannerCard(textValue: String): TextView {
+        return TextView(context).apply {
+            text = textValue
+            setTextColor(theme.functionalKeyTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            background = roundedBox(theme.functionalKeyBackgroundColor, cornerDp = 10f)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            val lp = MarginLayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(2), dp(2), dp(2), dp(4))
+            layoutParams = lp
+        }
     }
 
     private fun makeTabChip(label: String, selected: Boolean, onClick: () -> Unit): TextView {
         return TextView(context).apply {
             text = label
             setTextColor(theme.keyTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            background = roundedBox(if (selected) theme.accentColor else theme.functionalKeyBackgroundColor)
+            background = roundedBox(if (selected) theme.accentColor else theme.functionalKeyBackgroundColor, cornerDp = 14f)
             setPadding(dp(10), dp(6), dp(10), dp(6))
             val lp = MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
             lp.setMargins(dp(3), dp(2), dp(3), dp(2))
@@ -670,8 +829,8 @@ class ProductivityPanelHost(
             gravity = Gravity.CENTER
             setTextColor(theme.keyTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = roundedBox(theme.keyBackgroundColor)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = roundedBox(theme.keyBackgroundColor, cornerDp = 10f)
+            setPadding(dp(10), dp(9), dp(10), dp(9))
             setOnClickListener { onClick() }
         }
     }
@@ -682,12 +841,12 @@ class ProductivityPanelHost(
             isAllCaps = false
             setTextColor(theme.keyTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            background = roundedBox(theme.functionalKeyBackgroundColor)
+            background = roundedBox(theme.functionalKeyBackgroundColor, cornerDp = 8f)
             minimumHeight = 0
             minHeight = 0
             minimumWidth = 0
             minWidth = 0
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
             val lp = MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
             lp.setMargins(dp(4), 0, 0, 0)
             layoutParams = lp
@@ -701,7 +860,7 @@ class ProductivityPanelHost(
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.functionalKeyTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(4), dp(6), dp(4), dp(2))
+            setPadding(dp(4), dp(6), dp(4), dp(3))
         }
     }
 
@@ -714,10 +873,10 @@ class ProductivityPanelHost(
         }
     }
 
-    private fun roundedBox(colorInt: Int): GradientDrawable {
+    private fun roundedBox(colorInt: Int, cornerDp: Float = theme.cornerRadiusDp): GradientDrawable {
         return GradientDrawable().apply {
             setColor(colorInt)
-            cornerRadius = theme.cornerRadiusDp * density
+            cornerRadius = cornerDp * density
             if (theme.showKeyBorders) {
                 setStroke((1f * density).roundToInt(), theme.keyBorderColor)
             }

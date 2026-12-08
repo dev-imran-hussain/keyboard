@@ -160,7 +160,16 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 latestSuggestions = emptyList()
                 updateToolbarNow()
             },
-            onSuggestionClick = { chip -> applySuggestionChip(chip) }
+            onSuggestionClick = { chip -> applySuggestionChip(chip) },
+            onQuickAiAction = { action ->
+                onSwitchPanel(PanelMode.AI_ASSISTANT)
+                when (action) {
+                    ToolbarSuggestionView.QuickAiAction.REWRITE -> onRunAiSentenceCorrection()
+                    ToolbarSuggestionView.QuickAiAction.GRAMMAR -> onRunAiGrammar()
+                    ToolbarSuggestionView.QuickAiAction.SUMMARIZE -> onRunAiSummarize()
+                    ToolbarSuggestionView.QuickAiAction.TRANSLATE -> onRunAiTranslate()
+                }
+            }
         )
         val panels = ProductivityPanelHost(this, this).apply {
             visibility = View.GONE
@@ -371,7 +380,6 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 settings to deps.themeRepository.getThemeOrDefault(settings.activeThemeId)
             }.collectLatest { (settings, theme) ->
                 keyboardView?.updatePreferences(settings.typing, settings.advanced)
-                panelHost?.updateAdvancedModes(settings.advanced)
                 if (stateMachine.state.value.formFactor != settings.advanced.formFactor) {
                     stateMachine.setFormFactor(settings.advanced.formFactor)
                 }
@@ -391,6 +399,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 if (stateMachine.state.value.isIncognito != effectiveIncognito) {
                     stateMachine.setIncognito(effectiveIncognito)
                 }
+                panelHost?.updateAdvancedModes(settings.advanced, effectiveIncognito)
                 applyThemeAsync(theme, settings.rgbAnimationsEnabled && !settings.advanced.gamingModeEnabled)
                 panelHost?.updateSnippetsAndContacts(
                     newSnippets = deps.snippetRepository.snippets.value,
@@ -816,10 +825,17 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 stateMachine.state.value.supportsGifContent
             )
             PanelMode.AI_ASSISTANT -> refreshAiPanelSource()
-            PanelMode.MODES -> panelHost?.updateAdvancedModes(deps.settingsRepository.settings.value.advanced)
+            PanelMode.MODES -> panelHost?.updateAdvancedModes(
+                deps.settingsRepository.settings.value.advanced,
+                stateMachine.state.value.isIncognito
+            )
             PanelMode.KAOMOJI_SYMBOLS,
             PanelMode.NONE -> Unit
         }
+    }
+
+    override fun onBackspaceKey() {
+        handleBackspace()
     }
 
     override fun onToggleInlineSearch(enabled: Boolean) {
@@ -907,6 +923,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
     override fun onOpenSettingsProductivity() {
         openSettingsTab("productivity")
+    }
+
+    override fun onOpenSettingsThemes() {
+        openSettingsTab("themes")
+    }
+
+    override fun onOpenSettingsPrivacy() {
+        openSettingsTab("privacy")
     }
 
     override fun onRunAiGrammar() {
@@ -1019,6 +1043,16 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         openSettingsTab("ai")
     }
 
+    override fun onTriggerVoice() {
+        toggleVoiceTyping()
+    }
+
+    override fun onToggleNumberPad() {
+        inlineSearchActive = false
+        inlineSearchQuery = ""
+        stateMachine.toggleNumberPad()
+    }
+
     override fun onSetFormFactor(formFactor: LayoutFormFactor) {
         deps.settingsRepository.update { cur ->
             cur.copy(advanced = cur.advanced.copy(formFactor = formFactor))
@@ -1043,6 +1077,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         deps.settingsRepository.update { cur ->
             cur.copy(advanced = cur.advanced.copy(cursorGestureEnabled = enabled))
         }
+    }
+
+    override fun onToggleIncognitoMode(enabled: Boolean) {
+        deps.settingsRepository.update { cur ->
+            cur.copy(incognitoMode = enabled)
+        }
+        deps.privacyController.setIncognito(enabled)
+        stateMachine.setIncognito(enabled)
     }
 
     // --- Internal Logic ---

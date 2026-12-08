@@ -43,8 +43,8 @@ class KeyPopupController(
 
     fun showKeyPreview(anchor: View, key: PositionedKey, label: String) {
         if (!anchor.isAttachedToWindow) return
-        val cellWidth = (key.rect.width() * 1.18f).coerceAtLeast(44f * density)
-        val cellHeight = (key.rect.height() * 1.12f).coerceAtLeast(48f * density)
+        val cellWidth = (key.rect.width() * 1.15f).coerceAtLeast(42f * density)
+        val cellHeight = (key.rect.height() * 1.22f).coerceAtLeast(52f * density)
         showPopup(
             anchor = anchor,
             key = key,
@@ -155,9 +155,9 @@ class KeyPopupController(
         fun applyTheme(theme: KeyboardThemeTokens) {
             bgPaint.color = theme.keyPressedColor
             highlightPaint.color = theme.accentColor
-            borderPaint.color = theme.keyBorderColor
+            borderPaint.color = if (theme.showKeyBorders) theme.keyBorderColor else 0x2AFFFFFF
             textPaint.color = theme.keyTextColor
-            cornerRadius = (theme.cornerRadiusDp + 2f) * density
+            cornerRadius = (theme.cornerRadiusDp + 3f).coerceAtLeast(10f) * density
             invalidate()
         }
 
