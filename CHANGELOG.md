@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.0-phase6] — 2026-12-08
+### Added
+- **Phase 6 — Offline Intelligence (Lightweight Tier):**
+  - Added `AiPreferences`, `ModelType`, and `ModelMetadataItem` in `:core` and persisted independent intelligence toggles (`smartWordSuggestionsEnabled`, `nextWordPredictionEnabled`, `autoSpellCorrectionEnabled`) in `DataStoreSettingsRepository`.
+  - Upgraded Room `AppDatabase` to `version = 3` with explicit `MIGRATION_2_3`, `ModelMetadataEntity`, `ModelMetadataDao`, `RoomModelRepository`, and exported schema `3.json`.
+  - Implemented offline frequency-ranked vocabularies and language-aware bigram tables (`PredictionLexicons`) for English, Hindi (Devanagari), and Hinglish in `:intelligence`.
+  - Implemented `LocalPredictionEngine` (cancellable prefix completion + next-word prediction) and `SymSpellChecker` (Symmetric-Delete + Damerau-Levenshtein correction with mid-sentence proper-noun, numeric, and email/URL preservation).
+  - Wired non-blocking Intelligence Path into `KeyboardService` and `ToolbarSuggestionView` (including 1-tap `×` dismiss for suggestion strip and zero suggestions in password fields).
+  - Added `IntelligenceSettingsScreen` (`AI` tab) and reorganized 5-tab navigation in `SettingsActivity`.
+  - Added Phase 6 unit tests (`LocalIntelligenceTest`, `ModelRepositoryTest`); verified `.\gradlew.bat assembleDebug test` (`38` distinct unit test cases / `58` variant executions passing).
+
 ## [0.5.0-phase5] — 2026-12-08
 ### Added
 - **Phase 5 — Productivity Suite:**

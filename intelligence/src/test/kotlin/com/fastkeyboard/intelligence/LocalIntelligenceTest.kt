@@ -1,0 +1,64 @@
+package com.fastkeyboard.intelligence
+
+import com.fastkeyboard.core.model.LanguageId
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LocalIntelligenceTest {
+
+    private val predictionEngine = LocalPredictionEngine()
+    private val spellChecker = SymSpellChecker()
+
+    @Test
+    fun `prediction engine completes prefixes across English, Hindi, and Hinglish`() = runTest {
+        val en = predictionEngine.getCompletions("morn", LanguageId.ENGLISH, maxResults = 3)
+        assertTrue(en.any { it.text == "morning" })
+
+        val enTitle = predictionEngine.getCompletions("Morn", LanguageId.ENGLISH, maxResults = 3)
+        assertTrue(enTitle.any { it.text == "Morning" })
+
+        val hi = predictionEngine.getCompletions("नम", LanguageId.HINDI, maxResults = 3)
+        assertTrue(hi.any { it.text == "नमस्ते" })
+
+        val hinglish = predictionEngine.getCompletions("dhanya", LanguageId.HINGLISH, maxResults = 3)
+        assertTrue(hinglish.any { it.text == "dhanyawad" })
+    }
+
+    @Test
+    fun `prediction engine predicts next words using language-aware bigrams`() = runTest {
+        val enNext = predictionEngine.predictNextWords(listOf("good"), LanguageId.ENGLISH, maxResults = 3)
+        assertEquals(listOf("morning", "night", "luck"), enNext.map { it.text })
+
+        val hiNext = predictionEngine.predictNextWords(listOf("आप"), LanguageId.HINDI, maxResults = 3)
+        assertEquals("कैसे", hiNext.first().text)
+
+        val hinglishNext = predictionEngine.predictNextWords(listOf("kaise"), LanguageId.HINGLISH, maxResults = 3)
+        assertEquals("ho", hinglishNext.first().text)
+    }
+
+    @Test
+    fun `symspell corrects misspellings while preserving proper nouns and special tokens`() = runTest {
+        assertTrue(spellChecker.checkSpelling("morning", LanguageId.ENGLISH))
+        assertFalse(spellChecker.checkSpelling("mroning", LanguageId.ENGLISH))
+
+        val teh = spellChecker.getCorrections("teh", LanguageId.ENGLISH)
+        assertEquals("the", teh.first())
+
+        val recieve = spellChecker.getCorrections("recieve", LanguageId.ENGLISH)
+        assertEquals("receive", recieve.first())
+
+        val symSpellEdit = spellChecker.getCorrections("keybord", LanguageId.ENGLISH)
+        assertTrue(symSpellEdit.contains("keyboard"))
+
+        // Unknown mid-sentence capitalized proper noun must NOT be corrected
+        val properNoun = spellChecker.getCorrections("Rahul", LanguageId.ENGLISH, isMidSentenceCapitalized = true)
+        assertTrue(properNoun.isEmpty())
+
+        // Numeric/email tokens skipped
+        assertTrue(spellChecker.getCorrections("v2", LanguageId.ENGLISH).isEmpty())
+        assertTrue(spellChecker.getCorrections("a@b.com", LanguageId.ENGLISH).isEmpty())
+    }
+}

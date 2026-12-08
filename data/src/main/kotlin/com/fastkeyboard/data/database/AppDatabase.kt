@@ -16,9 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CustomShortcutEntity::class,
         QuickContactEntity::class,
         LocalGifEntity::class,
-        EmojiUsageEntity::class
+        EmojiUsageEntity::class,
+        ModelMetadataEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun quickContactDao(): QuickContactDao
     abstract fun localGifDao(): LocalGifDao
     abstract fun emojiUsageDao(): EmojiUsageDao
+    abstract fun modelMetadataDao(): ModelMetadataDao
 
     companion object {
         private const val DB_NAME = "fastkeyboard_v1.db"
@@ -134,13 +136,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `model_metadata` (
+                        `id` TEXT NOT NULL,
+                        `model_name` TEXT NOT NULL,
+                        `model_version` TEXT NOT NULL,
+                        `model_type` TEXT NOT NULL,
+                        `local_path` TEXT NOT NULL,
+                        `file_size` INTEGER NOT NULL,
+                        `checksum` TEXT NOT NULL,
+                        `is_installed` INTEGER NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun create(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
         }

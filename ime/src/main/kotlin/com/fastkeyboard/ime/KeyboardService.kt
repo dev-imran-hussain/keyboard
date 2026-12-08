@@ -120,6 +120,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             },
             onTogglePanelClick = { mode -> onSwitchPanel(mode) },
             onOpenThemesClick = { openSettingsTab("themes") },
+            onDismissSuggestionsClick = {
+                suggestionJob?.cancel()
+                latestSuggestions = emptyList()
+                updateToolbarNow()
+            },
             onSuggestionClick = { chip -> applySuggestionChip(chip) }
         )
         val panels = ProductivityPanelHost(this, this).apply {
@@ -365,7 +370,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                             inputController.commitText(committed, 1)
                         }
                         clearComposingState()
-                        evaluateShortcutAfterCommit(currentState.isPasswordField)
+                        evaluateIntelligenceForCursor(currentState.isPasswordField)
                     }
                 }
 
@@ -377,6 +382,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 if (currentState.composingWord.isNotEmpty()) {
                     commitPendingHinglishBeforeDelimiter(" ")
                     clearComposingState()
+                    evaluateIntelligenceForCursor(currentState.isPasswordField)
                 } else {
                     val autoShortcut = pendingShortcut?.takeIf { !it.requireConfirm && !currentState.isPasswordField }
                     if (autoShortcut != null && tryExpandShortcut(autoShortcut, trailingSpace = true)) {
@@ -384,10 +390,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     } else {
                         inputController.commitText(" ", 1)
                         pendingShortcut = null
-                        if (latestSuggestions.any { it.isShortcutExpansion }) {
-                            latestSuggestions = emptyList()
-                            updateToolbarNow()
-                        }
+                        evaluateIntelligenceForCursor(currentState.isPasswordField)
                     }
                 }
                 stateMachine.onCharacterCommitted(isLetter = false)
@@ -687,29 +690,114 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
     }
 
-    private fun evaluateShortcutAfterCommit(isPasswordField: Boolean) {
-        if (isPasswordField) {
+    private fun evaluateIntelligenceForCursor(isPasswordField: Boolean) {
+        if (isPasswordField || !deps.privacyController.activePolicy.value.allowSuggestions) {
             pendingShortcut = null
-            return
-        }
-        val before = inputController.getTextBeforeCursor(32)
-        val token = extractTrailingToken(before)
-        val match = if (token.isNotEmpty()) deps.shortcutRepository.findMatchingTrigger(token) else null
-        pendingShortcut = match
-        if (match != null && stateMachine.state.value.composingWord.isEmpty()) {
-            latestSuggestions = listOf(
-                SuggestionChip(
-                    text = "${match.trigger} → ${match.expansion}",
-                    sourceComposing = match.trigger,
-                    isPrimary = true,
-                    isShortcutExpansion = true
-                )
-            )
-            updateToolbarNow()
-        } else if (latestSuggestions.any { it.isShortcutExpansion }) {
             latestSuggestions = emptyList()
             updateToolbarNow()
+            return
         }
+
+        val before = inputController.getTextBeforeCursor(48).toString()
+        val token = extractTrailingToken(before)
+        val shortcutMatch = if (token.isNotEmpty()) deps.shortcutRepository.findMatchingTrigger(token) else null
+        pendingShortcut = shortcutMatch
+
+        val state = stateMachine.state.value
+        val ai = deps.settingsRepository.settings.value.ai
+        val expectedRevision = stateMachine.currentRevision
+        val scope = serviceScope ?: return
+
+        suggestionJob?.cancel()
+        suggestionJob = scope.launch {
+            val chips = withContext(deps.dispatchers.default) {
+                buildList {
+                    if (shortcutMatch != null) {
+                        add(
+                            SuggestionChip(
+                                text = "${shortcutMatch.trigger} → ${shortcutMatch.expansion}",
+                                sourceComposing = shortcutMatch.trigger,
+                                isPrimary = true,
+                                isShortcutExpansion = true
+                            )
+                        )
+                    }
+                    if (token.isNotEmpty()) {
+                        if (ai.autoSpellCorrectionEnabled && state.activeLanguage == LanguageId.ENGLISH && token.length >= 2) {
+                            val midSentenceCap = isMidSentenceCapitalized(before, token)
+                            val corrections = deps.spellChecker.getCorrections(
+                                word = token,
+                                language = state.activeLanguage,
+                                isMidSentenceCapitalized = midSentenceCap,
+                                maxResults = 2
+                            )
+                            corrections.forEach { corr ->
+                                if (none { it.text == corr }) {
+                                    add(
+                                        SuggestionChip(
+                                            text = corr,
+                                            sourceComposing = token,
+                                            isSpellingCorrection = true,
+                                            isPrimary = size == 0
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        if (ai.smartWordSuggestionsEnabled) {
+                            val completions = deps.predictionEngine.getCompletions(
+                                prefix = token,
+                                language = state.activeLanguage,
+                                maxResults = 3
+                            )
+                            completions.forEach { cand ->
+                                if (size < 3 && none { it.text.equals(cand.text, ignoreCase = false) }) {
+                                    add(
+                                        SuggestionChip(
+                                            text = cand.text,
+                                            sourceComposing = token,
+                                            isPrimary = false
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    } else if (ai.nextWordPredictionEnabled && before.endsWith(" ")) {
+                        val prevWords = before.trim()
+                            .split(Regex("\\s+"))
+                            .filter { it.isNotEmpty() }
+                            .takeLast(2)
+                        val nextWords = deps.predictionEngine.predictNextWords(
+                            previousWords = prevWords,
+                            language = state.activeLanguage,
+                            maxResults = 3
+                        )
+                        nextWords.forEachIndexed { idx, cand ->
+                            add(
+                                SuggestionChip(
+                                    text = cand.text,
+                                    sourceComposing = "",
+                                    isNextWordPrediction = true,
+                                    isPrimary = idx == 0
+                                )
+                            )
+                        }
+                    }
+                }.take(3)
+            }
+            if (stateMachine.currentRevision == expectedRevision) {
+                latestSuggestions = chips
+                updateToolbarNow()
+            }
+        }
+    }
+
+    private fun isMidSentenceCapitalized(before: String, token: String): Boolean {
+        if (token.isEmpty() || !token.first().isUpperCase()) return false
+        val prefixBeforeToken = before.dropLast(token.length).trimEnd()
+        if (prefixBeforeToken.isEmpty()) return false
+        val lastPunct = prefixBeforeToken.last()
+        return lastPunct != '.' && lastPunct != '!' && lastPunct != '?' && lastPunct != '\n' && lastPunct != '।'
     }
 
     private fun tryExpandShortcut(shortcut: CustomShortcutItem, trailingSpace: Boolean): Boolean {
@@ -839,7 +927,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
         inputController.deleteBeforeCursor(1)
         stateMachine.onBackspace()
-        evaluateShortcutAfterCommit(stateMachine.state.value.isPasswordField)
+        evaluateIntelligenceForCursor(stateMachine.state.value.isPasswordField)
     }
 
     private fun commitPendingHinglishBeforeDelimiter(delimiterAndComposing: String) {
@@ -877,8 +965,26 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             }
             return
         }
+        if (chip.isNextWordPrediction) {
+            inputController.commitText("${chip.text} ", 1)
+            clearComposingState()
+            evaluateIntelligenceForCursor(isPasswordField = false)
+            return
+        }
+        if (state.composingWord.isEmpty() && chip.sourceComposing.isNotEmpty()) {
+            val before = inputController.getTextBeforeCursor(chip.sourceComposing.length + 4)
+            val token = extractTrailingToken(before)
+            if (token == chip.sourceComposing) {
+                inputController.deleteBeforeCursor(token.length)
+                inputController.commitText("${chip.text} ", 1)
+                clearComposingState()
+                evaluateIntelligenceForCursor(isPasswordField = false)
+                return
+            }
+        }
         inputController.commitText("${chip.text} ", 1)
         clearComposingState()
+        evaluateIntelligenceForCursor(isPasswordField = false)
     }
 
     private fun requestSuggestionsAsync(composing: String) {
@@ -895,7 +1001,16 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
         suggestionJob = scope.launch {
             val chips = withContext(deps.dispatchers.default) {
-                engine.getSuggestions(composing, maxResults = 3)
+                val baseChips = engine.getSuggestions(composing, maxResults = 3)
+                val ai = deps.settingsRepository.settings.value.ai
+                if (ai.smartWordSuggestionsEnabled && baseChips.size < 3) {
+                    val extra = deps.predictionEngine.getCompletions(composing, state.activeLanguage, 3)
+                        .map { SuggestionChip(text = it.text, sourceComposing = composing) }
+                        .filter { cand -> baseChips.none { it.text == cand.text } }
+                    (baseChips + extra).take(3)
+                } else {
+                    baseChips
+                }
             }
             if (stateMachine.currentRevision == expectedRevision) {
                 latestSuggestions = chips

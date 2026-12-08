@@ -17,6 +17,10 @@ import com.fastkeyboard.data.productivity.ShortcutRepository
 import com.fastkeyboard.data.productivity.SnippetRepository
 import com.fastkeyboard.data.themes.InMemoryThemeRepository
 import com.fastkeyboard.data.themes.ThemeRepository
+import com.fastkeyboard.intelligence.LocalPredictionEngine
+import com.fastkeyboard.intelligence.PredictionEngine
+import com.fastkeyboard.intelligence.SpellChecker
+import com.fastkeyboard.intelligence.SymSpellChecker
 import com.fastkeyboard.language.LanguageEngine
 import com.fastkeyboard.language.LanguagePackRegistry
 import com.fastkeyboard.privacy.PrivacyController
@@ -42,6 +46,8 @@ data class ImeDependencies(
     val quickContactRepository: QuickContactRepository,
     val localGifRepository: LocalGifRepository,
     val emojiUsageRepository: EmojiUsageRepository,
+    val predictionEngine: PredictionEngine = LocalPredictionEngine(),
+    val spellChecker: SpellChecker = SymSpellChecker(),
     val privacyController: PrivacyController,
     val onUserUnlocked: () -> Unit = {},
     val languageEngines: Map<LanguageId, LanguageEngine> = LanguageId.entries.associateWith {

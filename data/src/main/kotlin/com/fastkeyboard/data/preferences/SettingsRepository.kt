@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.fastkeyboard.core.coroutines.DispatcherProvider
+import com.fastkeyboard.core.model.AiPreferences
 import com.fastkeyboard.core.model.AppearancePreferences
 import com.fastkeyboard.core.model.BuiltInThemes
 import com.fastkeyboard.core.model.ClipboardPreferences
@@ -39,6 +40,7 @@ data class BasicKeyboardSettings(
     val typing: TypingPreferences = TypingPreferences(),
     val appearance: AppearancePreferences = AppearancePreferences(),
     val clipboard: ClipboardPreferences = ClipboardPreferences(),
+    val ai: AiPreferences = AiPreferences(),
     val dateFormatPreset: DateFormatPreset = DateFormatPreset.MEDIUM_DATE,
     val timeFormatPreset: DateFormatPreset = DateFormatPreset.TIME_12,
     val incognitoMode: Boolean = false
@@ -144,6 +146,11 @@ class DataStoreSettingsRepository(
                     prefs[KEY_CLIPBOARD_RETENTION_DAYS] = updated.clipboard.retentionDays
                     prefs[KEY_DATE_PRESET] = updated.dateFormatPreset.name
                     prefs[KEY_TIME_PRESET] = updated.timeFormatPreset.name
+                    prefs[KEY_SMART_SUGGESTIONS] = updated.ai.smartWordSuggestionsEnabled
+                    prefs[KEY_NEXT_WORD_PRED] = updated.ai.nextWordPredictionEnabled
+                    prefs[KEY_AUTO_SPELL] = updated.ai.autoSpellCorrectionEnabled
+                    prefs[KEY_SENTENCE_CORRECTION] = updated.ai.sentenceCorrectionEnabled
+                    prefs[KEY_GRAMMAR_CORRECTION] = updated.ai.grammarCorrectionEnabled
                     prefs[KEY_INCOGNITO] = updated.incognitoMode
                 }
             }
@@ -204,11 +211,20 @@ class DataStoreSettingsRepository(
             runCatching { DateFormatPreset.valueOf(name) }.getOrNull()
         } ?: DateFormatPreset.TIME_12
 
+        val ai = AiPreferences(
+            smartWordSuggestionsEnabled = this[KEY_SMART_SUGGESTIONS] ?: true,
+            nextWordPredictionEnabled = this[KEY_NEXT_WORD_PRED] ?: true,
+            autoSpellCorrectionEnabled = this[KEY_AUTO_SPELL] ?: true,
+            sentenceCorrectionEnabled = this[KEY_SENTENCE_CORRECTION] ?: false,
+            grammarCorrectionEnabled = this[KEY_GRAMMAR_CORRECTION] ?: false
+        )
+
         return BasicKeyboardSettings(
             language = languagePrefs,
             typing = typing,
             appearance = appearance,
             clipboard = clipboard,
+            ai = ai,
             dateFormatPreset = datePreset,
             timeFormatPreset = timePreset,
             incognitoMode = this[KEY_INCOGNITO] ?: false
@@ -248,6 +264,11 @@ class DataStoreSettingsRepository(
         val KEY_CLIPBOARD_RETENTION_DAYS = intPreferencesKey("clipboard_retention_days")
         val KEY_DATE_PRESET = stringPreferencesKey("date_format_preset")
         val KEY_TIME_PRESET = stringPreferencesKey("time_format_preset")
+        val KEY_SMART_SUGGESTIONS = booleanPreferencesKey("ai_smart_suggestions")
+        val KEY_NEXT_WORD_PRED = booleanPreferencesKey("ai_next_word_pred")
+        val KEY_AUTO_SPELL = booleanPreferencesKey("ai_auto_spell")
+        val KEY_SENTENCE_CORRECTION = booleanPreferencesKey("ai_sentence_correction")
+        val KEY_GRAMMAR_CORRECTION = booleanPreferencesKey("ai_grammar_correction")
         val KEY_INCOGNITO = booleanPreferencesKey("incognito_mode")
     }
 }

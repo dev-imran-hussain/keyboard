@@ -43,8 +43,9 @@
 - **Status:** Implemented across `:core`, `:data`, `:privacy`, `:ime`, `:ui`, and `:app` with Room `MIGRATION_1_2` & schema `2.json`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `34` distinct unit test cases passing). Instrumented Room migration & real-app `commitContent` GIF tests remain pending device/emulator attachment.
 - **Exit Gate:** Integration tests for Room pagination, deduplication, and `commitContent` MIME checks pass; all panels functional inside IME.
 
-### Phase 6 — Offline Intelligence (Lightweight Tier)
-- **Scope:** Compact compressed trie/n-gram `PredictionEngine` (English, Hindi, Hinglish), SymSpell `SpellChecker` with proper-noun preservation, independent AI settings toggles, `ModelMetadata` tracking for bundled/local assets.
+### Phase 6 — Offline Intelligence (Lightweight Tier) — **BUILD & UNIT TESTS VERIFIED**
+- **Scope:** Compact offline lexicon/bigram `PredictionEngine` (English, Hindi, Hinglish), SymSpell `SpellChecker` with proper-noun preservation, independent AI settings toggles, `ModelMetadata` Room v3 tracking for bundled/local assets.
+- **Status:** Implemented across `:core`, `:data`, `:intelligence`, `:ime`, `:ui`, and `:app` with Room `MIGRATION_2_3` & schema `3.json`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `38` distinct unit test cases passing). Real-device prediction/latency profiling remains pending device attachment.
 - **Exit Gate:** Predictions return in `< 5 ms` off main thread; cancellation prevents stale chips; password/incognito fields suppress all suggestions/learning.
 
 ### Phase 7 — Optional Advanced AI & Voice Typing

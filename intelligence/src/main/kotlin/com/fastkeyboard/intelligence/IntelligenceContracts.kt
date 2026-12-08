@@ -20,13 +20,17 @@ sealed interface AiResult<out T> {
 data class SuggestionCandidate(
     val text: String,
     val score: Float = 0f,
-    val isTransliteration: Boolean = false
+    val isTransliteration: Boolean = false,
+    val isCorrection: Boolean = false
 )
 
-/**
- * Non-blocking prediction contract implemented in Phase 6+.
- */
 interface PredictionEngine {
+    suspend fun predictNextWords(
+        previousWords: List<String>,
+        language: LanguageId,
+        maxResults: Int = 3
+    ): List<SuggestionCandidate>
+
     suspend fun getCompletions(
         prefix: String,
         language: LanguageId,
@@ -34,4 +38,14 @@ interface PredictionEngine {
     ): List<SuggestionCandidate>
 
     fun cancelPendingPrediction()
+}
+
+interface SpellChecker {
+    suspend fun checkSpelling(word: String, language: LanguageId): Boolean
+    suspend fun getCorrections(
+        word: String,
+        language: LanguageId,
+        isMidSentenceCapitalized: Boolean = false,
+        maxResults: Int = 3
+    ): List<String>
 }

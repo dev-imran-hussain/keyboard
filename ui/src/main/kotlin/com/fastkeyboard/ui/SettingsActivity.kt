@@ -22,11 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Shield
@@ -74,6 +74,8 @@ import com.fastkeyboard.core.model.LocalGifItem
 import com.fastkeyboard.core.model.TypingPreferences
 import com.fastkeyboard.data.clipboard.ClipboardRepository
 import com.fastkeyboard.data.clipboard.InMemoryClipboardRepository
+import com.fastkeyboard.data.models.InMemoryModelRepository
+import com.fastkeyboard.data.models.ModelRepository
 import com.fastkeyboard.data.preferences.InMemorySettingsRepository
 import com.fastkeyboard.data.preferences.SettingsRepository
 import com.fastkeyboard.data.productivity.InMemoryQuickContactRepository
@@ -104,19 +106,26 @@ data class SettingsDependencies(
     val snippetRepository: SnippetRepository,
     val shortcutRepository: ShortcutRepository,
     val quickContactRepository: QuickContactRepository,
-    val localGifRepository: LocalGifRepository
+    val localGifRepository: LocalGifRepository,
+    val modelRepository: ModelRepository
 )
 
 private enum class SettingsTab(val label: String) {
     HOME("Home"),
     THEMES("Themes"),
-    LANGUAGES("Languages"),
     TOOLS("Tools"),
-    TYPING("Profiles")
+    AI("AI"),
+    SETTINGS("Settings")
+}
+
+private enum class MoreSettingsSubTab(val label: String) {
+    LANGUAGES("Languages"),
+    PROFILES("Profiles & Typing")
 }
 
 /**
- * Companion Settings, Theme Gallery, Productivity Manager, Profile Manager, and Live Preview app.
+ * Companion Settings, Theme Gallery, Productivity Manager, Intelligence Settings,
+ * Profile Manager, and Live Preview app.
  */
 class SettingsActivity : ComponentActivity() {
 
@@ -131,6 +140,7 @@ class SettingsActivity : ComponentActivity() {
         val initialTab = when (intent?.getStringExtra("extra_start_tab")) {
             "themes" -> SettingsTab.THEMES
             "productivity" -> SettingsTab.TOOLS
+            "ai" -> SettingsTab.AI
             else -> SettingsTab.HOME
         }
 
@@ -151,6 +161,7 @@ class SettingsActivity : ComponentActivity() {
         val shortcutRepo = InMemoryShortcutRepository()
         val contactRepo = InMemoryQuickContactRepository()
         val clipRepo = InMemoryClipboardRepository(settingsRepo)
+        val modelRepo = InMemoryModelRepository()
         val gifRepo = object : LocalGifRepository {
             override val gifs: StateFlow<List<LocalGifItem>> = MutableStateFlow(emptyList())
             override suspend fun importGif(sourceUri: Uri, customName: String?) =
@@ -188,7 +199,8 @@ class SettingsActivity : ComponentActivity() {
             snippetRepository = snippetRepo,
             shortcutRepository = shortcutRepo,
             quickContactRepository = contactRepo,
-            localGifRepository = gifRepo
+            localGifRepository = gifRepo,
+            modelRepository = modelRepo
         )
     }
 }
@@ -216,9 +228,9 @@ private fun FastKeyboardSettingsApp(
                     val title = when (activeTab) {
                         SettingsTab.HOME -> "FastKeyboard"
                         SettingsTab.THEMES -> "Theme Gallery"
-                        SettingsTab.LANGUAGES -> "Languages & Hinglish"
                         SettingsTab.TOOLS -> "Productivity Tools"
-                        SettingsTab.TYPING -> "Profiles & Typing"
+                        SettingsTab.AI -> "Offline Intelligence"
+                        SettingsTab.SETTINGS -> "Languages & Profiles"
                     }
                     Text(title)
                 }
@@ -240,22 +252,22 @@ private fun FastKeyboardSettingsApp(
                     label = { Text("Themes") }
                 )
                 NavigationBarItem(
-                    selected = activeTab == SettingsTab.LANGUAGES,
-                    onClick = { activeTab = SettingsTab.LANGUAGES },
-                    icon = { Icon(Icons.Default.Language, contentDescription = null) },
-                    label = { Text("Lang") }
-                )
-                NavigationBarItem(
                     selected = activeTab == SettingsTab.TOOLS,
                     onClick = { activeTab = SettingsTab.TOOLS },
                     icon = { Icon(Icons.Default.Build, contentDescription = null) },
                     label = { Text("Tools") }
                 )
                 NavigationBarItem(
-                    selected = activeTab == SettingsTab.TYPING,
-                    onClick = { activeTab = SettingsTab.TYPING },
+                    selected = activeTab == SettingsTab.AI,
+                    onClick = { activeTab = SettingsTab.AI },
+                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                    label = { Text("AI") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == SettingsTab.SETTINGS,
+                    onClick = { activeTab = SettingsTab.SETTINGS },
                     icon = { Icon(Icons.Default.Tune, contentDescription = null) },
-                    label = { Text("Profiles") }
+                    label = { Text("More") }
                 )
             }
         }
@@ -277,9 +289,6 @@ private fun FastKeyboardSettingsApp(
                     themeRepository = deps.themeRepository,
                     onShowMessage = showMessage
                 )
-                SettingsTab.LANGUAGES -> LanguagesTabScreen(
-                    settingsRepository = deps.settingsRepository
-                )
                 SettingsTab.TOOLS -> ProductivityManagersScreen(
                     settingsRepository = deps.settingsRepository,
                     clipboardRepository = deps.clipboardRepository,
@@ -289,12 +298,50 @@ private fun FastKeyboardSettingsApp(
                     localGifRepository = deps.localGifRepository,
                     onShowMessage = showMessage
                 )
-                SettingsTab.TYPING -> ProfilesAndTypingScreen(
+                SettingsTab.AI -> IntelligenceSettingsScreen(
+                    settingsRepository = deps.settingsRepository,
+                    modelRepository = deps.modelRepository
+                )
+                SettingsTab.SETTINGS -> LanguagesAndProfilesContainer(
                     settingsRepository = deps.settingsRepository,
                     profileRepository = deps.profileRepository,
                     onShowMessage = showMessage
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LanguagesAndProfilesContainer(
+    settingsRepository: SettingsRepository,
+    profileRepository: ProfileRepository,
+    onShowMessage: (String) -> Unit
+) {
+    var subTab by remember { mutableStateOf(MoreSettingsSubTab.LANGUAGES) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MoreSettingsSubTab.entries.forEach { tab ->
+                FilterChip(
+                    selected = subTab == tab,
+                    onClick = { subTab = tab },
+                    label = { Text(tab.label) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        when (subTab) {
+            MoreSettingsSubTab.LANGUAGES -> LanguagesTabScreen(settingsRepository)
+            MoreSettingsSubTab.PROFILES -> ProfilesAndTypingScreen(
+                settingsRepository = settingsRepository,
+                profileRepository = profileRepository,
+                onShowMessage = onShowMessage
+            )
         }
     }
 }
@@ -400,7 +447,7 @@ private fun HomeAndPreviewScreen(
                     value = sandboxText,
                     onValueChange = { sandboxText = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Standard / Search sandbox (try EN, HI, Hinglish, Tools)") },
+                    label = { Text("Standard / Search sandbox (try EN, HI, Hinglish, AI)") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     minLines = 2
                 )
@@ -408,7 +455,7 @@ private fun HomeAndPreviewScreen(
                     value = passwordTestText,
                     onValueChange = { passwordTestText = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Password field sandbox (popups & clipboard paused)") },
+                    label = { Text("Password field sandbox (predictions & clipboard paused)") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,

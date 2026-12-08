@@ -342,7 +342,38 @@ data class SuggestionChip(
     val sourceComposing: String,
     val isTransliteration: Boolean = false,
     val isPrimary: Boolean = false,
-    val isShortcutExpansion: Boolean = false
+    val isShortcutExpansion: Boolean = false,
+    val isSpellingCorrection: Boolean = false,
+    val isNextWordPrediction: Boolean = false
+)
+
+data class AiPreferences(
+    val smartWordSuggestionsEnabled: Boolean = true,
+    val nextWordPredictionEnabled: Boolean = true,
+    val autoSpellCorrectionEnabled: Boolean = true,
+    val sentenceCorrectionEnabled: Boolean = false,
+    val grammarCorrectionEnabled: Boolean = false
+)
+
+enum class ModelType {
+    PREDICTION,
+    GRAMMAR,
+    SENTENCE_CORRECTION,
+    SUMMARIZATION,
+    TRANSLATION,
+    SPEECH
+}
+
+data class ModelMetadataItem(
+    val id: String,
+    val modelName: String,
+    val modelVersion: String,
+    val modelType: ModelType,
+    val localPath: String,
+    val fileSize: Long,
+    val checksum: String,
+    val isInstalled: Boolean,
+    val createdAt: Long = 0L
 )
 
 enum class DateFormatPreset(val pattern: String, val label: String) {

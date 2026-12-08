@@ -26,6 +26,7 @@ class ToolbarSuggestionView(
     private val onToggleNumberPadClick: () -> Unit,
     private val onTogglePanelClick: (PanelMode) -> Unit,
     private val onOpenThemesClick: () -> Unit,
+    private val onDismissSuggestionsClick: () -> Unit,
     private val onSuggestionClick: (SuggestionChip) -> Unit
 ) : View(context) {
 
@@ -57,6 +58,7 @@ class ToolbarSuggestionView(
     )
 
     private val chipRects = ArrayList<Pair<RectF, SuggestionChip>>(3)
+    private val dismissSuggestionsRect = RectF()
     private val idleButtons = ArrayList<ToolbarActionButton>(5)
 
     private var suggestions: List<SuggestionChip> = emptyList()
@@ -125,12 +127,16 @@ class ToolbarSuggestionView(
         if (chipRects.isNotEmpty()) {
             for (i in chipRects.indices) {
                 val (rect, chip) = chipRects[i]
-                val paint = if (chip.isPrimary) primaryChipBgPaint else chipBgPaint
+                val paint = if (chip.isPrimary || chip.isSpellingCorrection) primaryChipBgPaint else chipBgPaint
                 canvas.drawRoundRect(rect, radius, radius, paint)
-                if (chip.isPrimary || theme.showKeyBorders) {
+                if (chip.isPrimary || chip.isSpellingCorrection || theme.showKeyBorders) {
                     canvas.drawRoundRect(rect, radius, radius, dividerPaint)
                 }
                 canvas.drawText(chip.text, rect.centerX(), rect.centerY() + baseline, chipTextPaint)
+            }
+            if (!dismissSuggestionsRect.isEmpty) {
+                canvas.drawRoundRect(dismissSuggestionsRect, radius, radius, chipBgPaint)
+                canvas.drawText("×", dismissSuggestionsRect.centerX(), dismissSuggestionsRect.centerY() + baseline, chipTextPaint)
             }
             return
         }
@@ -152,6 +158,10 @@ class ToolbarSuggestionView(
             val x = event.x
             val y = event.y
             if (chipRects.isNotEmpty()) {
+                if (!dismissSuggestionsRect.isEmpty && dismissSuggestionsRect.contains(x, y)) {
+                    onDismissSuggestionsClick()
+                    return true
+                }
                 for (i in chipRects.indices) {
                     val (rect, chip) = chipRects[i]
                     if (rect.contains(x, y)) {
@@ -174,6 +184,7 @@ class ToolbarSuggestionView(
 
     private fun recomputeRects() {
         chipRects.clear()
+        dismissSuggestionsRect.setEmpty()
         idleButtons.clear()
         if (width <= 0 || height <= 0) return
 
@@ -181,9 +192,12 @@ class ToolbarSuggestionView(
         val padY = 5f * density
 
         if (suggestions.isNotEmpty()) {
+            val closeWidth = 30f * density
+            dismissSuggestionsRect.set(width - padX - closeWidth, padY, width - padX, height - padY)
+            val usableForChips = (width - closeWidth - padX).coerceAtLeast(1f)
             val count = suggestions.size
             val totalGap = padX * (count + 1)
-            val chipWidth = ((width - totalGap) / count.toFloat()).coerceAtLeast(1f)
+            val chipWidth = ((usableForChips - totalGap) / count.toFloat()).coerceAtLeast(1f)
             for (i in 0 until count) {
                 val left = padX + i * (chipWidth + padX)
                 chipRects.add(RectF(left, padY, left + chipWidth, height - padY) to suggestions[i])
