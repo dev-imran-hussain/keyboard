@@ -17,6 +17,7 @@ import com.fastkeyboard.core.model.AdvancedModePreferences
 import com.fastkeyboard.core.model.ClipboardItem
 import com.fastkeyboard.core.model.DateFormatPreset
 import com.fastkeyboard.core.model.KeyboardThemeTokens
+import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.LocalGifItem
 import com.fastkeyboard.core.model.PanelMode
@@ -26,6 +27,7 @@ import com.fastkeyboard.data.productivity.EmojiCatalog
 import com.fastkeyboard.data.productivity.EmojiCategory
 import com.fastkeyboard.data.productivity.KaomojiAndSymbolsCatalog
 import com.fastkeyboard.data.productivity.SymbolGroup
+import com.fastkeyboard.language.StrokePoint
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -61,6 +63,7 @@ class ProductivityPanelHost(
         fun onOpenSettingsProductivity()
         fun onOpenSettingsThemes()
         fun onOpenSettingsPrivacy()
+        fun onOpenSettingsToolbar()
         fun onRunAiGrammar()
         fun onRunAiSentenceCorrection()
         fun onRunAiSummarize()
@@ -75,6 +78,8 @@ class ProductivityPanelHost(
         fun onToggleGamingMode(enabled: Boolean)
         fun onToggleCursorGesture(enabled: Boolean)
         fun onToggleIncognitoMode(enabled: Boolean)
+        fun onHandwritingStrokesChanged(strokes: List<List<StrokePoint>>, language: LanguageId)
+        fun onCommitHandwritingCandidate(text: String)
     }
 
     data class AiPanelState(
@@ -120,10 +125,22 @@ class ProductivityPanelHost(
     private var aiPanelState: AiPanelState = AiPanelState()
     private var advancedModes: AdvancedModePreferences = AdvancedModePreferences()
     private var isIncognitoActive: Boolean = false
+    private var handwritingLanguage: LanguageId = LanguageId.ENGLISH
+    private var handwritingCandidates: List<String> = emptyList()
+    private var handwritingCanvas: HandwritingCanvasView? = null
+    private val handwritingCandidateStrip: LinearLayout
 
     init {
         orientation = VERTICAL
         setPadding(dp(8), dp(4), dp(8), dp(4))
+
+        handwritingCandidateStrip = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(2), dp(2), dp(2), dp(4))
+        }
+        addView(handwritingCandidateStrip, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
         searchBanner = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -229,8 +246,23 @@ class ProductivityPanelHost(
         if (activePanel == PanelMode.MODES) renderCurrentPanel()
     }
 
+    fun updateHandwritingState(language: LanguageId, candidates: List<String>) {
+        handwritingLanguage = if (language == LanguageId.HINDI) LanguageId.HINDI else LanguageId.ENGLISH
+        handwritingCandidates = candidates
+        if (activePanel == PanelMode.HANDWRITING) {
+            rebuildHandwritingSuggestionStrip()
+        }
+    }
+
     private fun renderCurrentPanel() {
         if (activePanel == PanelMode.NONE) return
+        handwritingCandidateStrip.visibility = if (activePanel == PanelMode.HANDWRITING) View.VISIBLE else View.GONE
+        contentScroll.visibility = if (activePanel == PanelMode.HANDWRITING) View.GONE else View.VISIBLE
+        if (activePanel != PanelMode.HANDWRITING) {
+            handwritingCanvas?.let { removeView(it) }
+            handwritingCanvas = null
+        }
+
         contentColumn.removeAllViews()
         rebuildBottomBar()
 
@@ -242,6 +274,7 @@ class ProductivityPanelHost(
             PanelMode.SNIPPETS -> renderSnippetsPanel()
             PanelMode.AI_ASSISTANT -> renderAiAssistantPanel()
             PanelMode.MODES -> renderHubAndModesPanel()
+            PanelMode.HANDWRITING -> renderHandwritingPanel()
             PanelMode.NONE -> Unit
         }
     }
@@ -291,15 +324,116 @@ class ProductivityPanelHost(
                 bottomBar.addView(makeFooterTab("✨ AI", selected = activePanel == PanelMode.AI_ASSISTANT) {
                     callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
                 })
-                bottomBar.addView(makeFooterTab("Themes", selected = false) {
-                    callbacks.onOpenSettingsThemes()
+                bottomBar.addView(makeFooterTab("✍ Draw", selected = false) {
+                    callbacks.onSwitchPanel(PanelMode.HANDWRITING)
                 })
                 bottomBar.addView(makeFooterTab("Settings", selected = false) {
                     callbacks.onOpenSettingsProductivity()
                 })
             }
 
+            PanelMode.HANDWRITING -> {
+                bottomBar.addView(
+                    makeFooterTab(
+                        if (handwritingLanguage == LanguageId.HINDI) "🌐 हिन्दी" else "🌐 English",
+                        selected = true
+                    ) {
+                        handwritingLanguage = if (handwritingLanguage == LanguageId.HINDI) {
+                            LanguageId.ENGLISH
+                        } else {
+                            LanguageId.HINDI
+                        }
+                        handwritingCanvas?.clear()
+                        handwritingCandidates = emptyList()
+                        rebuildHandwritingSuggestionStrip()
+                        rebuildBottomBar()
+                    }
+                )
+                bottomBar.addView(makeFooterTab("Clear", selected = false) {
+                    handwritingCanvas?.clear()
+                    handwritingCandidates = emptyList()
+                    rebuildHandwritingSuggestionStrip()
+                })
+                bottomBar.addView(makeFooterTab("Space", selected = false) {
+                    val top = handwritingCandidates.firstOrNull()
+                    if (top != null) {
+                        callbacks.onCommitHandwritingCandidate("$top ")
+                        handwritingCanvas?.clear()
+                        handwritingCandidates = emptyList()
+                        rebuildHandwritingSuggestionStrip()
+                    } else {
+                        callbacks.onInsertText(" ")
+                    }
+                })
+                bottomBar.addView(makeFooterTab("⌫", selected = false) {
+                    if (handwritingCanvas?.hasStrokes() == true) {
+                        handwritingCanvas?.clear()
+                        handwritingCandidates = emptyList()
+                        rebuildHandwritingSuggestionStrip()
+                    } else {
+                        callbacks.onBackspaceKey()
+                    }
+                })
+            }
+
             PanelMode.NONE -> Unit
+        }
+    }
+
+    private fun renderHandwritingPanel() {
+        handwritingCandidateStrip.visibility = View.VISIBLE
+        rebuildHandwritingSuggestionStrip()
+        val canvas = handwritingCanvas ?: HandwritingCanvasView(context) { strokes ->
+            callbacks.onHandwritingStrokesChanged(strokes, handwritingLanguage)
+        }.also {
+            handwritingCanvas = it
+            val bottomIdx = indexOfChild(bottomBar).coerceAtLeast(1)
+            addView(it, bottomIdx, LayoutParams(LayoutParams.MATCH_PARENT, dp(200)))
+        }
+        canvas.applyTheme(theme)
+    }
+
+    private fun rebuildHandwritingSuggestionStrip() {
+        handwritingCandidateStrip.removeAllViews()
+        if (handwritingCandidates.isEmpty()) {
+            val hint = TextView(context).apply {
+                text = if (handwritingLanguage == LanguageId.HINDI) {
+                    "चित्र / अक्षर लिखें (जैसे: न, क, म, नही) — ऊपर सुझाव दिखेंगे"
+                } else {
+                    "Draw letters or short words below (English) — suggestions appear here"
+                }
+                setTextColor(theme.functionalKeyTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                gravity = Gravity.CENTER
+            }
+            handwritingCandidateStrip.addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            return
+        }
+        handwritingCandidates.take(5).forEachIndexed { idx, word ->
+            val chip = TextView(context).apply {
+                text = word
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (idx == 0) theme.accentColor else theme.keyTextColor)
+                background = roundedBox(
+                    if (idx == 0) theme.keyPressedColor else theme.functionalKeyBackgroundColor,
+                    cornerDp = 12f
+                )
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                setOnClickListener {
+                    callbacks.onCommitHandwritingCandidate(word)
+                    handwritingCanvas?.clear()
+                    handwritingCandidates = emptyList()
+                    rebuildHandwritingSuggestionStrip()
+                }
+            }
+            handwritingCandidateStrip.addView(
+                chip,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(dp(2), 0, dp(2), 0)
+                }
+            )
         }
     }
 
@@ -702,14 +836,16 @@ class ProductivityPanelHost(
         contentColumn.addView(makeSectionLabel("FastKeyboard Feature Hub"))
         val tiles = listOf(
             HubTile("🎨", "Themes") { callbacks.onOpenSettingsThemes() },
+            HubTile("✍", "Draw Write") { callbacks.onSwitchPanel(PanelMode.HANDWRITING) },
             HubTile("📋", "Clipboard") { callbacks.onSwitchPanel(PanelMode.CLIPBOARD) },
             HubTile("⚡", "Snippets") { callbacks.onSwitchPanel(PanelMode.SNIPPETS) },
             HubTile("😊", "Emoji") { callbacks.onSwitchPanel(PanelMode.EMOJI) },
+            HubTile("🎞", "Add GIFs") { callbacks.onSwitchPanel(PanelMode.GIF) },
             HubTile("文A", "Translate") {
                 callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
                 callbacks.onRunAiTranslate()
             },
-            HubTile("✨", "AI Assistant") { callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT) },
+            HubTile("✨", "AI Tools") { callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT) },
             HubTile("🎙", "Voice") { callbacks.onTriggerVoice() },
             HubTile("🔢", "NumPad") { callbacks.onToggleNumberPad() },
             HubTile("◀▶", if (advancedModes.cursorGestureEnabled) "Cursor ON" else "Cursor OFF", advancedModes.cursorGestureEnabled) {
@@ -717,11 +853,7 @@ class ProductivityPanelHost(
             },
             HubTile("🎮", if (advancedModes.gamingModeEnabled) "Gaming ON" else "Gaming", advancedModes.gamingModeEnabled) {
                 callbacks.onToggleGamingMode(!advancedModes.gamingModeEnabled)
-            },
-            HubTile("🕶", if (isIncognitoActive) "Incognito ON" else "Incognito", isIncognitoActive) {
-                callbacks.onToggleIncognitoMode(!isIncognitoActive)
-            },
-            HubTile("⚙", "Settings") { callbacks.onOpenSettingsProductivity() }
+            }
         )
 
         val cols = 4
@@ -755,11 +887,23 @@ class ProductivityPanelHost(
         layoutScroll.addView(layoutRow)
         contentColumn.addView(layoutScroll)
 
-        contentColumn.addView(
-            makeTabChip("Privacy & Data Hygiene", selected = false) {
+        val quickCtrlRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        quickCtrlRow.addView(
+            makeTabChip("Customize Top Bar", selected = false) {
+                callbacks.onOpenSettingsToolbar()
+            }
+        )
+        quickCtrlRow.addView(
+            makeTabChip(if (isIncognitoActive) "🕶 Incognito: ON" else "🕶 Incognito", selected = isIncognitoActive) {
+                callbacks.onToggleIncognitoMode(!isIncognitoActive)
+            }
+        )
+        quickCtrlRow.addView(
+            makeTabChip("Privacy", selected = false) {
                 callbacks.onOpenSettingsPrivacy()
             }
         )
+        contentColumn.addView(quickCtrlRow)
     }
 
     private fun makeHubGridTile(tile: HubTile): LinearLayout {

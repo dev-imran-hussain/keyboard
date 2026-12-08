@@ -17,7 +17,9 @@ import com.fastkeyboard.core.model.KeyboardThemeTokens
 import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.ShiftState
+import com.fastkeyboard.core.model.StylishFontStyle
 import com.fastkeyboard.core.model.ThemeType
+import com.fastkeyboard.core.text.UnicodeFontStyler
 import com.fastkeyboard.ime.layout.PositionedKey
 
 /**
@@ -53,7 +55,7 @@ class KeyRenderer(
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT
-        textSize = 20f * density
+        textSize = 21.5f * density
     }
     private val functionalLabelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -90,6 +92,7 @@ class KeyRenderer(
     private var cachedLanguage: LanguageId? = null
     private var cachedIncognito: Boolean = false
     private var cachedFormFactor: LayoutFormFactor? = null
+    private var cachedFontStyle: StylishFontStyle? = null
 
     init {
         applyTheme(theme, backgroundBitmap = null, customTypeface = null)
@@ -160,12 +163,12 @@ class KeyRenderer(
     }
 
     fun applyKeySizeScale(scale: Float) {
-        val clamped = scale.coerceIn(0.85f, 1.15f)
+        val clamped = scale.coerceIn(0.85f, 1.50f)
         if (clamped == currentKeySizeScale) return
         currentKeySizeScale = clamped
-        labelPaint.textSize = 20f * density * clamped
-        functionalLabelPaint.textSize = 14f * density * clamped
-        hintPaint.textSize = 9.5f * density * clamped
+        labelPaint.textSize = 21.5f * density * clamped
+        functionalLabelPaint.textSize = 14.5f * density * clamped
+        hintPaint.textSize = 10f * density * clamped
         staticCacheDirty = true
     }
 
@@ -198,7 +201,8 @@ class KeyRenderer(
             cachedKeyboardMode == state.keyboardMode &&
             cachedLanguage == state.activeLanguage &&
             cachedIncognito == state.isIncognito &&
-            cachedFormFactor == state.formFactor
+            cachedFormFactor == state.formFactor &&
+            cachedFontStyle == state.activeFontStyle
 
         if (!cacheValid) {
             rebuildStaticLayer(rows, state, charBaselineOffset, funcBaselineOffset)
@@ -259,6 +263,7 @@ class KeyRenderer(
         cachedLanguage = state.activeLanguage
         cachedIncognito = state.isIncognito
         cachedFormFactor = state.formFactor
+        cachedFontStyle = state.activeFontStyle
         staticCacheDirty = false
     }
 
@@ -428,7 +433,14 @@ class KeyRenderer(
                 state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINGLISH -> "En/Hi"
                 else -> "English"
             }
-            KeyType.CHARACTER -> if (state.isUppercaseActive) spec.shiftedLabel else spec.primaryLabel
+            KeyType.CHARACTER -> {
+                val base = if (state.isUppercaseActive) spec.shiftedLabel else spec.primaryLabel
+                if (state.activeLanguage == LanguageId.ENGLISH || state.activeLanguage == LanguageId.HINGLISH) {
+                    UnicodeFontStyler.transformKeyLabel(base, state.activeFontStyle)
+                } else {
+                    base
+                }
+            }
             else -> spec.primaryLabel
         }
     }

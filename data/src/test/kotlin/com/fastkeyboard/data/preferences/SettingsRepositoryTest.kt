@@ -4,6 +4,9 @@ import com.fastkeyboard.core.model.AdvancedModePreferences
 import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LanguagePreferences
 import com.fastkeyboard.core.model.LayoutFormFactor
+import com.fastkeyboard.core.model.StylishFontStyle
+import com.fastkeyboard.core.model.ToolbarPreferences
+import com.fastkeyboard.core.model.ToolbarTool
 import com.fastkeyboard.core.model.TypingPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,5 +85,28 @@ class SettingsRepositoryTest {
         assertTrue(adv.gamingModeEnabled)
         assertTrue(adv.gamingDisableSound)
         assertFalse(adv.gamingDisableHaptics)
+    }
+
+    @Test
+    fun `sanitizes customizable toolbar tools, stylish fonts, and wider key sizing`() {
+        val repo = InMemorySettingsRepository()
+        repo.update { current ->
+            current.copy(
+                typing = TypingPreferences(keySizeScale = 1.8f, keyboardHeightScale = 1.6f, swipeRightForNumbers = true),
+                toolbar = ToolbarPreferences(
+                    topBarTools = listOf(ToolbarTool.FONTS, ToolbarTool.FONTS, ToolbarTool.HANDWRITING),
+                    showEmojiStrip = false,
+                    activeFontStyle = StylishFontStyle.GOTHIC
+                )
+            )
+        }
+
+        val updated = repo.settings.value
+        assertEquals(1.50f, updated.keySizeScale, 0.001f)
+        assertEquals(1.45f, updated.keyboardHeightScale, 0.001f)
+        assertTrue(updated.typing.swipeRightForNumbers)
+        assertEquals(listOf(ToolbarTool.FONTS, ToolbarTool.HANDWRITING), updated.toolbar.topBarTools)
+        assertFalse(updated.toolbar.showEmojiStrip)
+        assertEquals(StylishFontStyle.GOTHIC, updated.toolbar.activeFontStyle)
     }
 }

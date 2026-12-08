@@ -7,6 +7,7 @@ import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.PanelMode
 import com.fastkeyboard.core.model.ShiftState
+import com.fastkeyboard.core.model.StylishFontStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -181,5 +182,9 @@ class KeyboardStateMachine(
 
     fun setCursorGestureActive(active: Boolean) {
         _state.update { it.copy(isCursorGestureActive = active) }
+    }
+
+    fun setStylishFont(style: StylishFontStyle) {
+        _state.update { it.copy(activeFontStyle = style) }
     }
 }

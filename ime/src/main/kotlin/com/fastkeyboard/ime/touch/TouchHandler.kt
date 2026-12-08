@@ -19,6 +19,7 @@ interface TouchCallbacks {
     fun onBackspaceRepeat()
     fun onCursorGestureStateChanged(active: Boolean)
     fun onCursorStep(deltaSteps: Int)
+    fun onSwipeHorizontalToNumbers(toNumbers: Boolean) {}
     fun onPressedKeysChanged(pressedIds: Set<String>)
 }
 
@@ -39,11 +40,14 @@ class TouchHandler(
     private data class PointerEntry(
         var key: PositionedKey?,
         var downX: Float = 0f,
+        var originDownX: Float = 0f,
+        var originDownY: Float = 0f,
         var lastCursorX: Float = 0f,
         var committed: Boolean = false,
         var longPressTriggered: Boolean = false,
         var selectingAlternates: Boolean = false,
-        var isCursorDragging: Boolean = false
+        var isCursorDragging: Boolean = false,
+        var swipeTriggered: Boolean = false
     )
 
     private val pointers = SparseArray<PointerEntry>()
@@ -57,6 +61,8 @@ class TouchHandler(
 
     private var cursorGestureEnabled: Boolean = true
     private var cursorStepPx: Float = 32f
+    private var swipeNumbersEnabled: Boolean = true
+    private var swipeNumbersThresholdPx: Float = 160f
 
     fun updateLayout(newRows: List<List<PositionedKey>>) {
         rows = newRows
@@ -70,6 +76,11 @@ class TouchHandler(
     fun updateCursorGesture(enabled: Boolean, stepPx: Float) {
         cursorGestureEnabled = enabled
         cursorStepPx = stepPx.coerceAtLeast(10f)
+    }
+
+    fun updateSwipeForNumbers(enabled: Boolean, thresholdPx: Float) {
+        swipeNumbersEnabled = enabled
+        swipeNumbersThresholdPx = thresholdPx.coerceAtLeast(80f)
     }
 
     fun onTouchEvent(event: MotionEvent): Boolean {
@@ -97,6 +108,10 @@ class TouchHandler(
                         continue
                     }
 
+                    if (entry.swipeTriggered) {
+                        continue
+                    }
+
                     if (cursorGestureEnabled &&
                         entry.key?.spec?.type == KeyType.SPACE &&
                         !entry.committed &&
@@ -110,6 +125,23 @@ class TouchHandler(
                         callbacks.onCursorGestureStateChanged(true)
                         handleCursorDragMove(entry, x)
                         continue
+                    }
+
+                    if (swipeNumbersEnabled &&
+                        entry.key?.spec?.type != KeyType.SPACE &&
+                        !entry.committed &&
+                        !entry.longPressTriggered
+                    ) {
+                        val totalDx = x - entry.originDownX
+                        val totalDy = y - entry.originDownY
+                        if (abs(totalDx) >= swipeNumbersThresholdPx && abs(totalDx) > abs(totalDy) * 1.9f) {
+                            cancelTimers()
+                            entry.swipeTriggered = true
+                            entry.committed = true
+                            callbacks.onPopupDismiss()
+                            callbacks.onSwipeHorizontalToNumbers(totalDx > 0f)
+                            continue
+                        }
                     }
 
                     if (entry.committed || entry.longPressTriggered) continue
@@ -213,7 +245,16 @@ class TouchHandler(
 
         cancelTimers()
         val pointerId = event.getPointerId(index)
-        pointers.put(pointerId, PointerEntry(key = key, downX = x, lastCursorX = x))
+        pointers.put(
+            pointerId,
+            PointerEntry(
+                key = key,
+                downX = x,
+                originDownX = x,
+                originDownY = y,
+                lastCursorX = x
+            )
+        )
         if (key != null) {
             callbacks.onKeyDownVisual(key)
             scheduleLongPress(pointerId, key)

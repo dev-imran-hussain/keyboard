@@ -191,11 +191,21 @@ fun ProfilesAndTypingScreen(
                         }
                     }
                 )
+                SettingSwitchRow(
+                    title = "Swipe Right for Number Pad",
+                    subtitle = "Swipe right across keys to open 0–9 pad; swipe left to return",
+                    checked = typing.swipeRightForNumbers,
+                    onCheckedChange = { enabled ->
+                        settingsRepository.update {
+                            it.copy(typing = it.typing.copy(swipeRightForNumbers = enabled))
+                        }
+                    }
+                )
                 SettingSliderRow(
-                    title = "Key Size",
+                    title = "Key Text & Symbol Size",
                     valueLabel = "${(typing.keySizeScale * 100).roundToInt()}%",
                     value = typing.keySizeScale,
-                    range = 0.85f..1.15f,
+                    range = 0.85f..1.50f,
                     onValueChange = { scale ->
                         settingsRepository.update {
                             it.copy(typing = it.typing.copy(keySizeScale = scale))
@@ -206,7 +216,7 @@ fun ProfilesAndTypingScreen(
                     title = "Keyboard Height",
                     valueLabel = "${(typing.keyboardHeightScale * 100).roundToInt()}%",
                     value = typing.keyboardHeightScale,
-                    range = 0.80f..1.25f,
+                    range = 0.80f..1.45f,
                     onValueChange = { heightScale ->
                         settingsRepository.update {
                             it.copy(typing = it.typing.copy(keyboardHeightScale = heightScale))

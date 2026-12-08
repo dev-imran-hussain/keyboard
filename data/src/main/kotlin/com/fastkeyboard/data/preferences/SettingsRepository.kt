@@ -22,6 +22,9 @@ import com.fastkeyboard.core.model.DateFormatPreset
 import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LanguagePreferences
 import com.fastkeyboard.core.model.LayoutFormFactor
+import com.fastkeyboard.core.model.StylishFontStyle
+import com.fastkeyboard.core.model.ToolbarPreferences
+import com.fastkeyboard.core.model.ToolbarTool
 import com.fastkeyboard.core.model.TypingPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -44,6 +47,7 @@ data class BasicKeyboardSettings(
     val clipboard: ClipboardPreferences = ClipboardPreferences(),
     val ai: AiPreferences = AiPreferences(),
     val advanced: AdvancedModePreferences = AdvancedModePreferences(),
+    val toolbar: ToolbarPreferences = ToolbarPreferences(),
     val dateFormatPreset: DateFormatPreset = DateFormatPreset.MEDIUM_DATE,
     val timeFormatPreset: DateFormatPreset = DateFormatPreset.TIME_12,
     val incognitoMode: Boolean = false
@@ -140,6 +144,10 @@ class DataStoreSettingsRepository(
                     prefs[KEY_LONG_PRESS_DELAY] = updated.typing.longPressDelayMs
                     prefs[KEY_REPEAT_INTERVAL] = updated.typing.backspaceRepeatIntervalMs
                     prefs[KEY_PREVIEW_POPUP] = updated.typing.showKeyPreviewPopup
+                    prefs[KEY_SWIPE_RIGHT_NUMBERS] = updated.typing.swipeRightForNumbers
+                    prefs[KEY_TOP_BAR_TOOLS] = updated.toolbar.topBarTools.joinToString(",") { it.id }
+                    prefs[KEY_SHOW_EMOJI_STRIP] = updated.toolbar.showEmojiStrip
+                    prefs[KEY_STYLISH_FONT] = updated.toolbar.activeFontStyle.id
                     prefs[KEY_ACTIVE_THEME_ID] = updated.appearance.activeThemeId
                     prefs[KEY_ACTIVE_PROFILE_ID] = updated.appearance.activeProfileId
                     prefs[KEY_RGB_ANIMATED] = updated.appearance.rgbAnimationsEnabled
@@ -200,15 +208,29 @@ class DataStoreSettingsRepository(
         )
         val typing = TypingPreferences(
             showNumberRow = this[KEY_SHOW_NUMBER_ROW] ?: true,
-            keySizeScale = (this[KEY_KEY_SIZE_SCALE] ?: 1.0f).coerceIn(0.85f, 1.15f),
-            keyboardHeightScale = (this[KEY_HEIGHT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.25f),
+            keySizeScale = (this[KEY_KEY_SIZE_SCALE] ?: 1.10f).coerceIn(0.85f, 1.50f),
+            keyboardHeightScale = (this[KEY_HEIGHT_SCALE] ?: 1.08f).coerceIn(0.80f, 1.45f),
             hapticEnabled = this[KEY_HAPTIC_ENABLED] ?: true,
             hapticIntensity = (this[KEY_HAPTIC_INTENSITY] ?: 0.6f).coerceIn(0.05f, 1.0f),
             soundEnabled = this[KEY_SOUND_ENABLED] ?: false,
             soundVolume = (this[KEY_SOUND_VOLUME] ?: 0.5f).coerceIn(0.0f, 1.0f),
             longPressDelayMs = (this[KEY_LONG_PRESS_DELAY] ?: 350L).coerceIn(200L, 700L),
             backspaceRepeatIntervalMs = (this[KEY_REPEAT_INTERVAL] ?: 55L).coerceIn(25L, 120L),
-            showKeyPreviewPopup = this[KEY_PREVIEW_POPUP] ?: true
+            showKeyPreviewPopup = this[KEY_PREVIEW_POPUP] ?: true,
+            swipeRightForNumbers = this[KEY_SWIPE_RIGHT_NUMBERS] ?: true
+        )
+        val parsedTools = this[KEY_TOP_BAR_TOOLS]?.split(",")
+            ?.mapNotNull { id -> ToolbarTool.entries.firstOrNull { it.id == id } }
+            ?.distinct()
+            ?.ifEmpty { ToolbarTool.DEFAULT_BAR }
+            ?: ToolbarTool.DEFAULT_BAR
+        val fontStyle = this[KEY_STYLISH_FONT]?.let { id ->
+            StylishFontStyle.entries.firstOrNull { it.id == id }
+        } ?: StylishFontStyle.STANDARD
+        val toolbarPrefs = ToolbarPreferences(
+            topBarTools = parsedTools,
+            showEmojiStrip = this[KEY_SHOW_EMOJI_STRIP] ?: true,
+            activeFontStyle = fontStyle
         )
         val appearance = AppearancePreferences(
             activeThemeId = this[KEY_ACTIVE_THEME_ID] ?: BuiltInThemes.Dark.id,
@@ -262,6 +284,7 @@ class DataStoreSettingsRepository(
             clipboard = clipboard,
             ai = ai,
             advanced = advanced,
+            toolbar = toolbarPrefs,
             dateFormatPreset = datePreset,
             timeFormatPreset = timePreset,
             incognitoMode = this[KEY_INCOGNITO] ?: false
@@ -292,6 +315,10 @@ class DataStoreSettingsRepository(
         val KEY_LONG_PRESS_DELAY = longPreferencesKey("long_press_delay_ms")
         val KEY_REPEAT_INTERVAL = longPreferencesKey("backspace_repeat_interval_ms")
         val KEY_PREVIEW_POPUP = booleanPreferencesKey("show_key_preview_popup")
+        val KEY_SWIPE_RIGHT_NUMBERS = booleanPreferencesKey("swipe_right_for_numbers")
+        val KEY_TOP_BAR_TOOLS = stringPreferencesKey("toolbar_top_bar_tools")
+        val KEY_SHOW_EMOJI_STRIP = booleanPreferencesKey("toolbar_show_emoji_strip")
+        val KEY_STYLISH_FONT = stringPreferencesKey("toolbar_stylish_font")
         val KEY_ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val KEY_ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
         val KEY_RGB_ANIMATED = booleanPreferencesKey("rgb_animations_enabled")
@@ -333,12 +360,15 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
             enabledLanguages = enabled
         ),
         typing = raw.typing.copy(
-            keySizeScale = raw.typing.keySizeScale.coerceIn(0.85f, 1.15f),
-            keyboardHeightScale = raw.typing.keyboardHeightScale.coerceIn(0.80f, 1.25f),
+            keySizeScale = raw.typing.keySizeScale.coerceIn(0.85f, 1.50f),
+            keyboardHeightScale = raw.typing.keyboardHeightScale.coerceIn(0.80f, 1.45f),
             hapticIntensity = raw.typing.hapticIntensity.coerceIn(0.05f, 1.0f),
             soundVolume = raw.typing.soundVolume.coerceIn(0.0f, 1.0f),
             longPressDelayMs = raw.typing.longPressDelayMs.coerceIn(200L, 700L),
             backspaceRepeatIntervalMs = raw.typing.backspaceRepeatIntervalMs.coerceIn(25L, 120L)
+        ),
+        toolbar = raw.toolbar.copy(
+            topBarTools = raw.toolbar.topBarTools.distinct().ifEmpty { ToolbarTool.DEFAULT_BAR }
         ),
         appearance = raw.appearance.copy(
             activeThemeId = raw.appearance.activeThemeId.ifBlank { BuiltInThemes.Dark.id }

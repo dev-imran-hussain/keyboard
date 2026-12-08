@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-rc2] — 2026-12-08
+### Added & Upgraded
+- **Stylish Unicode Fonts (`UnicodeFontStyler` + `StylishFontStyle`):** Added 12 typographic styles (`Default`, `Bold`, `Italic`, `Bold Italic`, `Gothic`, `Bold Gothic`, `Script`, `Typewriter`, `Outline`, `SmallCaps`, `Circled`, `Fullwidth`) that dynamically restyle both the keyboard key caps (`KeyRenderer`) and typed/committed English text (`KeyboardService`).
+- **Customizable Dual Toolbar + Tap Gradient Wave:** Removed fixed AI rewrite/grammar pills and replaced the top bar (`ToolbarSuggestionView`) with a user-customizable horizontally-scrollable tool strip (`Fonts`, `Emoji`, `GIFs`, `Clipboard`, `Draw`, `Translate`, `Settings`, `Snippets`, `AI`, `NumPad`, `Modes`, `Themes`, `Voice`, `Incognito`) plus a left-to-right outward gradient ripple wave on tap and inline scrollable strips (`←` + items).
+- **Recent Emoji Strip & Full Emoji Catalog:** Added a scrollable recent/popular Emoji strip directly above QWERTY with `•••` panel access and expanded `EmojiCatalog` across 9 categories (`Smileys`, `People`, `Animals & Nature`, `Food & Drink`, `Activities`, `Travel & Places`, `Objects`, `Symbols & Hearts`, `Flags`).
+- **Offline Handwriting Draw Pad (`HandwritingRecognizer` + `HandwritingCanvasView`):** Added English & Hindi finger-drawing recognition (`PanelMode.HANDWRITING`) with live top candidate suggestion chips, `Clear`, `Space`, `⌫`, and `EN / हिन्दी` language switching.
+- **Key Sizing, Swipe-Right Number Pad & Companion App Polish:** Expanded key size (`85%–150%`) and keyboard height (`80%–145%`) sliders, added horizontal swipe-right gesture (`TouchHandler`) to open the `0–9` Number Pad (swipe-left to return), and added `ToolbarAndFontSettingsScreen` plus Home quick-size & top-bar customization cards (`54` unit test cases passing across `16` suites).
+
 ## [1.0.0-rc1-ui] — 2026-12-08
 ### Changed
 - **AMOLED Dark UI & Feature Hub Redesign:**

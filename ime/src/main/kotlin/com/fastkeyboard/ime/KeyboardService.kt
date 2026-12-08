@@ -39,10 +39,12 @@ import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.LocalGifItem
 import com.fastkeyboard.core.model.PanelMode
+import com.fastkeyboard.core.model.StylishFontStyle
 import com.fastkeyboard.core.model.SuggestionChip
 import com.fastkeyboard.core.model.ThemeConfig
 import com.fastkeyboard.core.model.ThemeType
 import com.fastkeyboard.core.state.KeyboardStateMachine
+import com.fastkeyboard.core.text.UnicodeFontStyler
 import com.fastkeyboard.data.clipboard.RoomClipboardRepository
 import com.fastkeyboard.data.coroutines.DefaultDispatcherProvider
 import com.fastkeyboard.data.preferences.DataStoreSettingsRepository
@@ -58,9 +60,11 @@ import com.fastkeyboard.ime.view.KeyboardView
 import com.fastkeyboard.ime.view.ProductivityPanelHost
 import com.fastkeyboard.ime.view.ToolbarSuggestionView
 import com.fastkeyboard.language.EnglishBasicEngine
+import com.fastkeyboard.language.HandwritingRecognizer
 import com.fastkeyboard.language.HinglishEngine
 import com.fastkeyboard.language.LanguageEngine
 import com.fastkeyboard.language.LanguageInputResult
+import com.fastkeyboard.language.StrokePoint
 import com.fastkeyboard.privacy.DefaultPrivacyController
 import com.fastkeyboard.privacy.SensitiveFieldDetector
 import kotlinx.coroutines.CoroutineScope
@@ -155,12 +159,31 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             onTogglePanelClick = { mode -> onSwitchPanel(mode) },
             onVoiceClick = { toggleVoiceTyping() },
             onOpenThemesClick = { openSettingsTab("themes") },
+            onOpenSettingsClick = { openSettingsTab("modes") },
+            onOpenToolbarCustomizeClick = { openSettingsTab("toolbar") },
             onDismissSuggestionsClick = {
                 suggestionJob?.cancel()
                 latestSuggestions = emptyList()
                 updateToolbarNow()
             },
             onSuggestionClick = { chip -> applySuggestionChip(chip) },
+            onQuickEmojiClick = { emoji -> onInsertEmoji(emoji) },
+            onSelectStylishFont = { style ->
+                deps.settingsRepository.update { cur ->
+                    cur.copy(toolbar = cur.toolbar.copy(activeFontStyle = style))
+                }
+                stateMachine.setStylishFont(style)
+            },
+            onSetFormFactor = { factor -> onSetFormFactor(factor) },
+            onToggleGamingMode = { enabled -> onToggleGamingMode(enabled) },
+            onToggleCursorGesture = { enabled -> onToggleCursorGesture(enabled) },
+            onToggleIncognitoMode = { enabled -> onToggleIncognitoMode(enabled) },
+            onSelectThemeById = { themeId ->
+                deps.settingsRepository.update { cur ->
+                    cur.copy(appearance = cur.appearance.copy(activeThemeId = themeId))
+                }
+            },
+            onInsertSnippetText = { snippetText -> inputController.commitText(snippetText, 1) },
             onQuickAiAction = { action ->
                 onSwitchPanel(PanelMode.AI_ASSISTANT)
                 when (action) {
@@ -358,6 +381,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         kbView.updatePreferences(initialSettings.typing, initialSettings.advanced)
         stateMachine.setFormFactor(initialSettings.advanced.formFactor)
         stateMachine.setGamingMode(initialSettings.advanced.gamingModeEnabled)
+        stateMachine.setStylishFont(initialSettings.toolbar.activeFontStyle)
         panels.updateAdvancedModes(initialSettings.advanced)
         applyFormFactorLayout(initialSettings.advanced)
 
@@ -385,6 +409,9 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 }
                 if (stateMachine.state.value.isGamingMode != settings.advanced.gamingModeEnabled) {
                     stateMachine.setGamingMode(settings.advanced.gamingModeEnabled)
+                }
+                if (stateMachine.state.value.activeFontStyle != settings.toolbar.activeFontStyle) {
+                    stateMachine.setStylishFont(settings.toolbar.activeFontStyle)
                 }
                 applyFormFactorLayout(settings.advanced)
                 (deps.languageEngines[LanguageId.HINGLISH] as? HinglishEngine)?.autoConvertOnSpace =
@@ -418,6 +445,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     recentEmojisCache = recent
                     frequentEmojisCache = frequent
                     panelHost?.updateEmojiHistory(recent, frequent)
+                    updateToolbarNow()
                 }
         }
         scope.launch {
@@ -632,7 +660,12 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                         if (currentState.composingWord.isNotEmpty() && !currentState.isPasswordField) {
                             commitPendingHinglishBeforeDelimiter(committed)
                         } else {
-                            inputController.commitText(committed, 1)
+                            val styled = if (!currentState.isPasswordField && currentState.activeLanguage == LanguageId.ENGLISH) {
+                                UnicodeFontStyler.transformText(committed, currentState.activeFontStyle)
+                            } else {
+                                committed
+                            }
+                            inputController.commitText(styled, 1)
                         }
                         clearComposingState()
                         evaluateIntelligenceForCursor(currentState.isPasswordField)
@@ -748,7 +781,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 null
             }
             val result = activeEngine().processCharacter(chosen, "", precedingChar)
-            result.commitText?.let { inputController.commitText(it, 1) }
+            result.commitText?.let { rawText ->
+                val styled = if (!state.isPasswordField && state.activeLanguage == LanguageId.ENGLISH) {
+                    UnicodeFontStyler.transformText(rawText, state.activeFontStyle)
+                } else {
+                    rawText
+                }
+                inputController.commitText(styled, 1)
+            }
             val isLetter = chosen.length == 1 && chosen[0].isLetter()
             stateMachine.onCharacterCommitted(isLetter)
         }
@@ -801,6 +841,21 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         keyboardView?.updatePressedKeys(pressedIds)
     }
 
+    override fun onSwipeHorizontalToNumbers(toNumbers: Boolean) {
+        val currentMode = stateMachine.state.value.keyboardMode
+        if (toNumbers && currentMode != KeyboardMode.NUMBER_PAD) {
+            inlineSearchActive = false
+            inlineSearchQuery = ""
+            stateMachine.setKeyboardMode(KeyboardMode.NUMBER_PAD)
+            val typing = deps.settingsRepository.settings.value.typing
+            feedbackController.performHaptic(typing.hapticEnabled, typing.hapticIntensity, baseDurationMs = 10L)
+        } else if (!toNumbers && currentMode == KeyboardMode.NUMBER_PAD) {
+            stateMachine.setKeyboardMode(KeyboardMode.ALPHA)
+            val typing = deps.settingsRepository.settings.value.typing
+            feedbackController.performHaptic(typing.hapticEnabled, typing.hapticIntensity, baseDurationMs = 10L)
+        }
+    }
+
     // --- ProductivityPanelHost.Callbacks ---
 
     override fun onSwitchPanel(mode: PanelMode) {
@@ -828,6 +883,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             PanelMode.MODES -> panelHost?.updateAdvancedModes(
                 deps.settingsRepository.settings.value.advanced,
                 stateMachine.state.value.isIncognito
+            )
+            PanelMode.HANDWRITING -> panelHost?.updateHandwritingState(
+                stateMachine.state.value.activeLanguage,
+                emptyList()
             )
             PanelMode.KAOMOJI_SYMBOLS,
             PanelMode.NONE -> Unit
@@ -931,6 +990,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
     override fun onOpenSettingsPrivacy() {
         openSettingsTab("privacy")
+    }
+
+    override fun onOpenSettingsToolbar() {
+        openSettingsTab("toolbar")
     }
 
     override fun onRunAiGrammar() {
@@ -1085,6 +1148,36 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
         deps.privacyController.setIncognito(enabled)
         stateMachine.setIncognito(enabled)
+    }
+
+    override fun onHandwritingStrokesChanged(strokes: List<List<StrokePoint>>, language: LanguageId) {
+        if (strokes.isEmpty()) {
+            panelHost?.updateHandwritingState(language, emptyList())
+            return
+        }
+        val scope = serviceScope ?: return
+        scope.launch {
+            val candidates = withContext(deps.dispatchers.default) {
+                val base = HandwritingRecognizer.recognizeCandidates(strokes, language, maxResults = 5)
+                if (base.isNotEmpty()) {
+                    val completions = deps.predictionEngine.getCompletions(base.first(), language, 2).map { it.text }
+                    (base + completions).distinct().take(5)
+                } else {
+                    base
+                }
+            }
+            panelHost?.updateHandwritingState(language, candidates)
+        }
+    }
+
+    override fun onCommitHandwritingCandidate(text: String) {
+        val state = stateMachine.state.value
+        val output = if (!state.isPasswordField && state.activeLanguage == LanguageId.ENGLISH) {
+            UnicodeFontStyler.transformText(text, state.activeFontStyle)
+        } else {
+            text
+        }
+        inputController.commitText(output, 1)
     }
 
     // --- Internal Logic ---
@@ -1571,24 +1664,30 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             }
             return
         }
+        val finalChipText = if (state.activeLanguage == LanguageId.ENGLISH) {
+            UnicodeFontStyler.transformText(chip.text, state.activeFontStyle)
+        } else {
+            chip.text
+        }
         if (chip.isNextWordPrediction) {
-            inputController.commitText("${chip.text} ", 1)
+            inputController.commitText("$finalChipText ", 1)
             clearComposingState()
             evaluateIntelligenceForCursor(isPasswordField = false)
             return
         }
         if (state.composingWord.isEmpty() && chip.sourceComposing.isNotEmpty()) {
-            val before = inputController.getTextBeforeCursor(chip.sourceComposing.length + 4)
+            val styledSource = UnicodeFontStyler.transformText(chip.sourceComposing, state.activeFontStyle)
+            val before = inputController.getTextBeforeCursor(maxOf(chip.sourceComposing.length, styledSource.length) + 4)
             val token = extractTrailingToken(before)
-            if (token == chip.sourceComposing) {
+            if (token == chip.sourceComposing || token == styledSource) {
                 inputController.deleteBeforeCursor(token.length)
-                inputController.commitText("${chip.text} ", 1)
+                inputController.commitText("$finalChipText ", 1)
                 clearComposingState()
                 evaluateIntelligenceForCursor(isPasswordField = false)
                 return
             }
         }
-        inputController.commitText("${chip.text} ", 1)
+        inputController.commitText("$finalChipText ", 1)
         clearComposingState()
         evaluateIntelligenceForCursor(isPasswordField = false)
     }
@@ -1655,6 +1754,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
     private fun updateToolbarNow() {
         val state = stateMachine.state.value
+        val settings = deps.settingsRepository.settings.value
         toolbarView?.updateToolbar(
             newLanguage = state.activeLanguage,
             newSuggestions = latestSuggestions,
@@ -1663,7 +1763,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             passwordField = state.isPasswordField,
             incognito = state.isIncognito,
             voiceListening = isVoiceListening,
-            gamingModeActive = state.isGamingMode
+            gamingModeActive = state.isGamingMode,
+            newToolbarPrefs = settings.toolbar,
+            newAdvancedPrefs = settings.advanced,
+            newRecentEmojis = recentEmojisCache,
+            newSnippets = deps.snippetRepository.snippets.value
         )
     }
 

@@ -31,7 +31,56 @@ enum class PanelMode {
     SNIPPETS,
     GIF,
     AI_ASSISTANT,
-    MODES
+    MODES,
+    HANDWRITING
+}
+
+enum class StylishFontStyle(val id: String, val displayLabel: String) {
+    STANDARD("standard", "Default"),
+    BOLD("bold", "𝐁𝐨𝐥𝐝"),
+    ITALIC("italic", "𝐼𝑡𝑎𝑙𝑖𝑐"),
+    BOLD_ITALIC("bold_italic", "𝑩𝒐𝒍𝒅 𝑰𝒕"),
+    GOTHIC("gothic", "𝔊𝔬𝔱𝔥𝔦𝔠"),
+    BOLD_GOTHIC("bold_gothic", "𝕭𝖔𝖑𝖉𝔊"),
+    SCRIPT("script", "𝒮𝒸𝓇𝒾𝓅𝓉"),
+    TYPEWRITER("typewriter", "𝚃𝚢𝚙𝚎"),
+    DOUBLE_STRUCK("double_struck", "𝕆𝕦𝕥𝕝𝕚𝕟𝕖"),
+    SMALL_CAPS("small_caps", "ᴄᴀᴘɪᴛᴀʟ"),
+    CIRCLED("circled", "Ⓒⓘⓡⓒⓛⓔ"),
+    FULLWIDTH("fullwidth", "Ｗｉｄｅ")
+}
+
+enum class ToolbarTool(
+    val id: String,
+    val iconLabel: String,
+    val shortTitle: String
+) {
+    FONTS("fonts", "Aa", "Fonts"),
+    EMOJI("emoji", "😊", "Emoji"),
+    GIF("gif", "GIF", "GIFs"),
+    CLIPBOARD("clipboard", "📋", "Clipboard"),
+    HANDWRITING("draw", "✍", "Draw"),
+    SNIPPETS("snippets", "⚡", "Snippets"),
+    TRANSLATE("translate", "文A", "Translate"),
+    AI("ai", "✨", "AI Tools"),
+    NUMPAD("numpad", "123", "NumPad"),
+    MODES("modes", "🎛", "Modes"),
+    THEMES("themes", "🎨", "Themes"),
+    VOICE("voice", "🎙", "Voice"),
+    INCOGNITO("incognito", "🕶", "Incognito"),
+    SETTINGS("settings", "⚙", "Settings");
+
+    companion object {
+        val DEFAULT_BAR: List<ToolbarTool> = listOf(
+            FONTS,
+            EMOJI,
+            GIF,
+            CLIPBOARD,
+            HANDWRITING,
+            TRANSLATE,
+            SETTINGS
+        )
+    }
 }
 
 enum class LayoutFormFactor(val label: String) {
@@ -457,15 +506,22 @@ data class LocalGifItem(
 
 data class TypingPreferences(
     val showNumberRow: Boolean = true,
-    val keySizeScale: Float = 1.0f,
-    val keyboardHeightScale: Float = 1.0f,
+    val keySizeScale: Float = 1.10f,
+    val keyboardHeightScale: Float = 1.08f,
     val hapticEnabled: Boolean = true,
     val hapticIntensity: Float = 0.6f,
     val soundEnabled: Boolean = false,
     val soundVolume: Float = 0.5f,
     val longPressDelayMs: Long = 350L,
     val backspaceRepeatIntervalMs: Long = 55L,
-    val showKeyPreviewPopup: Boolean = true
+    val showKeyPreviewPopup: Boolean = true,
+    val swipeRightForNumbers: Boolean = true
+)
+
+data class ToolbarPreferences(
+    val topBarTools: List<ToolbarTool> = ToolbarTool.DEFAULT_BAR,
+    val showEmojiStrip: Boolean = true,
+    val activeFontStyle: StylishFontStyle = StylishFontStyle.STANDARD
 )
 
 data class AppearancePreferences(
@@ -492,6 +548,7 @@ data class KeyboardState(
     val keyboardMode: KeyboardMode = KeyboardMode.ALPHA,
     val panelMode: PanelMode = PanelMode.NONE,
     val formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
+    val activeFontStyle: StylishFontStyle = StylishFontStyle.STANDARD,
     val isGamingMode: Boolean = false,
     val isCursorGestureActive: Boolean = false,
     val editorAction: EditorActionType = EditorActionType.ENTER,

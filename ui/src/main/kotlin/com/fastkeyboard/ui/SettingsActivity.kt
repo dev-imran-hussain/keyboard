@@ -99,6 +99,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.roundToInt
 
 interface SettingsDependenciesProvider {
     fun provideSettingsDependencies(): SettingsDependencies
@@ -128,8 +129,9 @@ private enum class SettingsTab(val label: String) {
 }
 
 private enum class MoreSettingsSubTab(val label: String) {
+    TOOLBAR("Bar & Size"),
     LANGUAGES("Languages"),
-    PROFILES("Profiles & Modes"),
+    PROFILES("Profiles"),
     PRIVACY("Privacy")
 }
 
@@ -152,13 +154,14 @@ class SettingsActivity : ComponentActivity() {
             "themes" -> SettingsTab.THEMES
             "productivity" -> SettingsTab.TOOLS
             "ai" -> SettingsTab.AI
-            "privacy", "modes" -> SettingsTab.SETTINGS
+            "privacy", "modes", "toolbar" -> SettingsTab.SETTINGS
             else -> SettingsTab.HOME
         }
         val initialMoreSubTab = when (startExtra) {
             "privacy" -> MoreSettingsSubTab.PRIVACY
             "modes" -> MoreSettingsSubTab.PROFILES
-            else -> MoreSettingsSubTab.LANGUAGES
+            "toolbar" -> MoreSettingsSubTab.TOOLBAR
+            else -> MoreSettingsSubTab.TOOLBAR
         }
 
         val amoledColors = darkColorScheme(
@@ -315,7 +318,10 @@ private fun FastKeyboardSettingsApp(
                     settingsRepository = deps.settingsRepository,
                     themeRepository = deps.themeRepository,
                     profileRepository = deps.profileRepository,
-                    onOpenThemes = { activeTab = SettingsTab.THEMES }
+                    onOpenThemes = { activeTab = SettingsTab.THEMES },
+                    onOpenToolbarCustomize = {
+                        activeTab = SettingsTab.SETTINGS
+                    }
                 )
                 SettingsTab.THEMES -> ThemeGalleryScreen(
                     settingsRepository = deps.settingsRepository,
@@ -377,6 +383,10 @@ private fun LanguagesAndProfilesContainer(
             }
         }
         when (subTab) {
+            MoreSettingsSubTab.TOOLBAR -> ToolbarAndFontSettingsScreen(
+                settingsRepository = settingsRepository,
+                onShowMessage = onShowMessage
+            )
             MoreSettingsSubTab.LANGUAGES -> LanguagesTabScreen(settingsRepository)
             MoreSettingsSubTab.PROFILES -> ProfilesAndTypingScreen(
                 settingsRepository = settingsRepository,
@@ -397,7 +407,8 @@ private fun HomeAndPreviewScreen(
     settingsRepository: SettingsRepository,
     themeRepository: ThemeRepository,
     profileRepository: ProfileRepository,
-    onOpenThemes: () -> Unit
+    onOpenThemes: () -> Unit,
+    onOpenToolbarCustomize: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -460,17 +471,41 @@ private fun HomeAndPreviewScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Live Keyboard Preview", style = MaterialTheme.typography.titleMedium)
+                    Text("Live Preview & Quick Setup", style = MaterialTheme.typography.titleMedium)
                     OutlinedButton(onClick = onOpenThemes) {
-                        Text("Change Theme")
+                        Text("Themes")
                     }
                 }
                 MiniKeyboardPreview(theme = activeTheme)
                 Text(
-                    text = "Profile: ${activeProfile?.name ?: "Default"} • Language: ${settings.activeLanguage.displayLabel} • Theme: ${activeTheme.name}",
+                    text = "Language: ${settings.activeLanguage.displayLabel} • Font: ${settings.toolbar.activeFontStyle.displayLabel} • Size: ${(settings.typing.keySizeScale * 100).roundToInt()}%",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                SettingSliderRow(
+                    title = "Key Size",
+                    valueLabel = "${(settings.typing.keySizeScale * 100).roundToInt()}%",
+                    value = settings.typing.keySizeScale,
+                    range = 0.85f..1.50f,
+                    onValueChange = { scale ->
+                        settingsRepository.update { it.copy(typing = it.typing.copy(keySizeScale = scale)) }
+                    }
+                )
+                SettingSliderRow(
+                    title = "Keyboard Height",
+                    valueLabel = "${(settings.typing.keyboardHeightScale * 100).roundToInt()}%",
+                    value = settings.typing.keyboardHeightScale,
+                    range = 0.80f..1.45f,
+                    onValueChange = { heightScale ->
+                        settingsRepository.update { it.copy(typing = it.typing.copy(keyboardHeightScale = heightScale)) }
+                    }
+                )
+                OutlinedButton(
+                    onClick = onOpenToolbarCustomize,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Customize Top Toolbar & Stylish Fonts")
+                }
             }
         }
 

@@ -117,6 +117,7 @@ class KeyboardView(
 
         val stepPx = (14f * density / advanced.cursorGestureSensitivity.coerceIn(0.5f, 2.0f))
         touchHandler.updateCursorGesture(advanced.cursorGestureEnabled, stepPx)
+        touchHandler.updateSwipeForNumbers(prefs.swipeRightForNumbers, 56f * density)
 
         if (gamingAnimChanged) {
             updateRgbAnimationState()
@@ -181,15 +182,15 @@ class KeyboardView(
         val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val baseRowCountHeight = when {
-            isLandscape && typingPrefs.showNumberRow -> 208f
-            isLandscape -> 176f
-            typingPrefs.showNumberRow -> 276f
-            else -> 232f
+            isLandscape && typingPrefs.showNumberRow -> 216f
+            isLandscape -> 182f
+            typingPrefs.showNumberRow -> 292f
+            else -> 244f
         }
         val floatingScale = if (state.formFactor == LayoutFormFactor.FLOATING) 0.86f else 1.0f
         val targetHeightDp = baseRowCountHeight *
-            typingPrefs.keyboardHeightScale.coerceIn(0.80f, 1.25f) *
-            (0.92f + 0.08f * typingPrefs.keySizeScale.coerceIn(0.85f, 1.15f)) *
+            typingPrefs.keyboardHeightScale.coerceIn(0.80f, 1.45f) *
+            (0.92f + 0.08f * typingPrefs.keySizeScale.coerceIn(0.85f, 1.50f)) *
             floatingScale
         val desiredHeight = (targetHeightDp * density).roundToInt()
         val resolvedHeight = resolveSize(desiredHeight, heightMeasureSpec)
@@ -274,9 +275,9 @@ class KeyboardView(
         positionedRows = layoutManager.layoutKeys(
             viewWidthPx = w,
             viewHeightPx = h,
-            horizontalGapPx = 4f * density,
-            verticalGapPx = 6.5f * density,
-            outerPaddingPx = 5f * density,
+            horizontalGapPx = 3.5f * density,
+            verticalGapPx = 6f * density,
+            outerPaddingPx = 3f * density,
             mode = state.keyboardMode,
             editorAction = state.editorAction,
             showNumberRow = typingPrefs.showNumberRow,
