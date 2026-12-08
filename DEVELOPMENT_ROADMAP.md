@@ -53,8 +53,9 @@
 - **Status:** Implemented across `:core`, `:data`, `:intelligence`, `:ime`, `:ui`, and `:app`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `42` distinct unit test cases passing). Real-device ML Kit translation downloads, LiteRT `.tflite` inference, and on-device speech recognition tests remain pending device attachment.
 - **Exit Gate:** All AI features cleanly report `Unavailable` when models are absent or RAM is low; offline mode works with zero crashes; voice stops cleanly on `onFinishInputView`.
 
-### Phase 8 — Advanced Keyboard Modes
-- **Scope:** Spacebar horizontal cursor gesture with visual feedback, One-Handed mode (Left/Right + adjustable width), Floating keyboard (`TouchableInsets.REGION` + drag handle), Split keyboard for wide/landscape screens, Gaming mode (minimal animations/inference/sound options), profile-linked layouts.
+### Phase 8 — Advanced Keyboard Modes — **BUILD & UNIT TESTS VERIFIED**
+- **Scope:** Spacebar horizontal cursor gesture with visual feedback, One-Handed mode (Left/Right + adjustable width & Expand/Swap gutter), Floating keyboard (`onComputeInsets` `TOUCHABLE_INSETS_REGION` + drag handle), Split keyboard for wide/landscape screens (`splitGapDp` & split thumb Space keys), Gaming mode (minimal animations/popups/AI inference/sound/haptic options), profile-linked layouts.
+- **Status:** Implemented across `:core`, `:data`, `:ime`, and `:ui`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `45` distinct unit test cases passing). Real-device floating window `onComputeInsets` pass-through & interactive gesture checks remain pending device/emulator attachment.
 - **Exit Gate:** All 4 form factors transition cleanly and restore to Docked mode without breaking host app resizing or touch targets.
 
 ### Phase 9 — Security Hardening & Performance Optimization

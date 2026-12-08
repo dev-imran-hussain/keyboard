@@ -30,15 +30,16 @@ enum class PanelMode {
     CLIPBOARD,
     SNIPPETS,
     GIF,
-    AI_ASSISTANT
+    AI_ASSISTANT,
+    MODES
 }
 
-enum class LayoutFormFactor {
-    DOCKED,
-    ONE_HANDED_LEFT,
-    ONE_HANDED_RIGHT,
-    FLOATING,
-    SPLIT
+enum class LayoutFormFactor(val label: String) {
+    DOCKED("Docked"),
+    ONE_HANDED_LEFT("One-Hand L"),
+    ONE_HANDED_RIGHT("One-Hand R"),
+    FLOATING("Floating"),
+    SPLIT("Split")
 }
 
 enum class EditorActionType {
@@ -323,6 +324,8 @@ data class KeyboardProfile(
     val themeId: String?,
     val language: LanguageId,
     val typing: TypingPreferences = TypingPreferences(),
+    val formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
+    val gamingModeEnabled: Boolean = false,
     val isDefault: Boolean = false,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
@@ -469,12 +472,26 @@ data class AppearancePreferences(
     val rgbAnimationsEnabled: Boolean = true
 )
 
+data class AdvancedModePreferences(
+    val formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
+    val oneHandedWidthFraction: Float = 0.80f,
+    val splitGapDp: Float = 64f,
+    val cursorGestureEnabled: Boolean = true,
+    val cursorGestureSensitivity: Float = 1.0f,
+    val gamingModeEnabled: Boolean = false,
+    val gamingDisableSound: Boolean = true,
+    val gamingDisableHaptics: Boolean = false,
+    val gamingDisableAnimations: Boolean = true
+)
+
 data class KeyboardState(
     val activeLanguage: LanguageId = LanguageId.ENGLISH,
     val shiftState: ShiftState = ShiftState.LOWERCASE,
     val keyboardMode: KeyboardMode = KeyboardMode.ALPHA,
     val panelMode: PanelMode = PanelMode.NONE,
     val formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
+    val isGamingMode: Boolean = false,
+    val isCursorGestureActive: Boolean = false,
     val editorAction: EditorActionType = EditorActionType.ENTER,
     val isPasswordField: Boolean = false,
     val isIncognito: Boolean = false,

@@ -12,9 +12,11 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.fastkeyboard.core.model.AdvancedModePreferences
 import com.fastkeyboard.core.model.ClipboardItem
 import com.fastkeyboard.core.model.DateFormatPreset
 import com.fastkeyboard.core.model.KeyboardThemeTokens
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.LocalGifItem
 import com.fastkeyboard.core.model.PanelMode
 import com.fastkeyboard.core.model.QuickContactItem
@@ -61,6 +63,9 @@ class ProductivityPanelHost(
         fun onAcceptAiSuggestion(replacement: String, replaceSelectionOnly: Boolean, replaceCharCount: Int)
         fun onDiscardAiSuggestion()
         fun onOpenModelManager()
+        fun onSetFormFactor(formFactor: LayoutFormFactor)
+        fun onToggleGamingMode(enabled: Boolean)
+        fun onToggleCursorGesture(enabled: Boolean)
     }
 
     data class AiPanelState(
@@ -104,6 +109,7 @@ class ProductivityPanelHost(
     private var localGifs: List<LocalGifItem> = emptyList()
     private var supportsGifContent: Boolean = false
     private var aiPanelState: AiPanelState = AiPanelState()
+    private var advancedModes: AdvancedModePreferences = AdvancedModePreferences()
 
     init {
         orientation = VERTICAL
@@ -218,6 +224,11 @@ class ProductivityPanelHost(
         if (activePanel == PanelMode.AI_ASSISTANT) renderCurrentPanel()
     }
 
+    fun updateAdvancedModes(prefs: AdvancedModePreferences) {
+        advancedModes = prefs
+        if (activePanel == PanelMode.MODES) renderCurrentPanel()
+    }
+
     private fun renderCurrentPanel() {
         if (activePanel == PanelMode.NONE) return
         rebuildHeaderTabs()
@@ -230,6 +241,7 @@ class ProductivityPanelHost(
             PanelMode.SNIPPETS -> renderSnippetsPanel()
             PanelMode.GIF -> renderGifPanel()
             PanelMode.AI_ASSISTANT -> renderAiAssistantPanel()
+            PanelMode.MODES -> renderModesPanel()
             PanelMode.NONE -> Unit
         }
     }
@@ -254,6 +266,9 @@ class ProductivityPanelHost(
         })
         headerBar.addView(makeTabChip("AI", selected = activePanel == PanelMode.AI_ASSISTANT) {
             callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
+        })
+        headerBar.addView(makeTabChip("Modes", selected = activePanel == PanelMode.MODES) {
+            callbacks.onSwitchPanel(PanelMode.MODES)
         })
     }
 
@@ -582,6 +597,54 @@ class ProductivityPanelHost(
             })
             contentColumn.addView(confirmRow)
         }
+    }
+
+    private fun renderModesPanel() {
+        contentColumn.addView(makeSectionLabel("Keyboard Layout Mode"))
+        val layoutScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val layoutRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        LayoutFormFactor.entries.forEach { factor ->
+            layoutRow.addView(makeTabChip(factor.label, selected = advancedModes.formFactor == factor) {
+                callbacks.onSetFormFactor(factor)
+            })
+        }
+        layoutScroll.addView(layoutRow)
+        contentColumn.addView(layoutScroll)
+
+        contentColumn.addView(makeSectionLabel("Gaming & Precision Controls"))
+        val toggleRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        toggleRow.addView(
+            makeTabChip(
+                if (advancedModes.gamingModeEnabled) "🎮 Gaming Mode: ON" else "🎮 Gaming Mode: OFF",
+                selected = advancedModes.gamingModeEnabled
+            ) {
+                callbacks.onToggleGamingMode(!advancedModes.gamingModeEnabled)
+            }
+        )
+        toggleRow.addView(
+            makeTabChip(
+                if (advancedModes.cursorGestureEnabled) "◀ Cursor Drag ▶: ON" else "Cursor Drag: OFF",
+                selected = advancedModes.cursorGestureEnabled
+            ) {
+                callbacks.onToggleCursorGesture(!advancedModes.cursorGestureEnabled)
+            }
+        )
+        contentColumn.addView(toggleRow)
+
+        contentColumn.addView(
+            makeInfoText(
+                "Gaming Mode suppresses key popups, RGB animations, and background AI suggestions. " +
+                    "Drag horizontally on the Spacebar for precision cursor control."
+            )
+        )
+
+        contentColumn.addView(
+            makeTabChip("Configure Width, Split Gap & Profiles", selected = false) {
+                callbacks.onOpenSettingsProductivity()
+            }
+        )
     }
 
     private fun makeTabChip(label: String, selected: Boolean, onClick: () -> Unit): TextView {

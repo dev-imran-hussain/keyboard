@@ -6,6 +6,7 @@ import com.fastkeyboard.core.coroutines.DispatcherProvider
 import com.fastkeyboard.core.model.BuiltInThemes
 import com.fastkeyboard.core.model.KeyboardProfile
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.TypingPreferences
 import com.fastkeyboard.data.database.AppDatabase
 import com.fastkeyboard.data.database.KeyboardProfileEntity
@@ -25,7 +26,9 @@ interface ProfileRepository {
         name: String,
         themeId: String?,
         language: LanguageId,
-        typing: TypingPreferences
+        typing: TypingPreferences,
+        formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
+        gamingModeEnabled: Boolean = false
     ): Result<KeyboardProfile>
 
     suspend fun updateCurrentProfileFromSettings(): Result<Unit>
@@ -105,6 +108,10 @@ class RoomProfileRepository(
                 appearance = current.appearance.copy(
                     activeThemeId = target.themeId ?: BuiltInThemes.Dark.id,
                     activeProfileId = target.id
+                ),
+                advanced = current.advanced.copy(
+                    formFactor = target.formFactor,
+                    gamingModeEnabled = target.gamingModeEnabled
                 )
             )
         }
@@ -115,7 +122,9 @@ class RoomProfileRepository(
         name: String,
         themeId: String?,
         language: LanguageId,
-        typing: TypingPreferences
+        typing: TypingPreferences,
+        formFactor: LayoutFormFactor,
+        gamingModeEnabled: Boolean
     ): Result<KeyboardProfile> {
         if (!isUserUnlocked()) return Result.failure(IllegalStateException("Device is locked"))
         ensureHydrated()
@@ -129,6 +138,8 @@ class RoomProfileRepository(
                 themeId = themeId ?: BuiltInThemes.Dark.id,
                 language = language,
                 typing = typing,
+                formFactor = formFactor,
+                gamingModeEnabled = gamingModeEnabled,
                 isDefault = false,
                 createdAt = now,
                 updatedAt = now
@@ -149,6 +160,8 @@ class RoomProfileRepository(
                 themeId = settings.activeThemeId,
                 language = settings.activeLanguage,
                 typing = settings.typing,
+                formFactor = settings.advanced.formFactor,
+                gamingModeEnabled = settings.advanced.gamingModeEnabled,
                 updatedAt = System.currentTimeMillis()
             )
             databaseProvider().profileDao().upsert(updated.toEntity())
@@ -185,6 +198,8 @@ internal fun KeyboardProfile.toEntity(): KeyboardProfileEntity {
         put("longPressDelayMs", typing.longPressDelayMs)
         put("backspaceRepeatIntervalMs", typing.backspaceRepeatIntervalMs)
         put("showKeyPreviewPopup", typing.showKeyPreviewPopup)
+        put("formFactor", formFactor.name)
+        put("gamingModeEnabled", gamingModeEnabled)
     }.toString()
     return KeyboardProfileEntity(
         id = id,
@@ -213,12 +228,18 @@ internal fun KeyboardProfileEntity.toModel(): KeyboardProfile {
         backspaceRepeatIntervalMs = obj.optLong("backspaceRepeatIntervalMs", 55L),
         showKeyPreviewPopup = obj.optBoolean("showKeyPreviewPopup", true)
     )
+    val parsedFormFactor = obj.optString("formFactor", LayoutFormFactor.DOCKED.name).let {
+        runCatching { LayoutFormFactor.valueOf(it) }.getOrDefault(LayoutFormFactor.DOCKED)
+    }
+    val gaming = obj.optBoolean("gamingModeEnabled", false)
     return KeyboardProfile(
         id = id,
         name = name,
         themeId = themeId,
         language = parsedLang,
         typing = typing,
+        formFactor = parsedFormFactor,
+        gamingModeEnabled = gaming,
         isDefault = isDefault,
         createdAt = createdAt,
         updatedAt = updatedAt

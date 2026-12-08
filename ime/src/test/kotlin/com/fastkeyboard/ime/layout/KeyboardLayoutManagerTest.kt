@@ -4,6 +4,7 @@ import com.fastkeyboard.core.model.EditorActionType
 import com.fastkeyboard.core.model.KeyCode
 import com.fastkeyboard.core.model.KeyboardMode
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LayoutFormFactor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -113,5 +114,39 @@ class KeyboardLayoutManagerTest {
         assertTrue(labels.contains("ABC"))
         assertTrue(labels.contains("Done"))
         assertTrue(labels.contains("+"))
+    }
+
+    @Test
+    fun `split form factor splits spacebar and separates left and right halves by center gap`() {
+        val rows = layoutManager.buildRows(
+            mode = KeyboardMode.ALPHA,
+            editorAction = EditorActionType.ENTER,
+            showNumberRow = false,
+            formFactor = LayoutFormFactor.SPLIT
+        )
+
+        val spaceKeys = rows.last().filter { it.code == KeyCode.SPACE }
+        assertEquals(2, spaceKeys.size)
+        assertEquals("space_left", spaceKeys[0].id)
+        assertEquals("space_right", spaceKeys[1].id)
+
+        val positionedRows = layoutManager.layoutKeyBoxes(
+            viewWidthPx = 1080,
+            viewHeightPx = 600,
+            horizontalGapPx = 6f,
+            verticalGapPx = 8f,
+            outerPaddingPx = 10f,
+            mode = KeyboardMode.ALPHA,
+            editorAction = EditorActionType.ENTER,
+            showNumberRow = false,
+            formFactor = LayoutFormFactor.SPLIT,
+            splitGapPx = 90f
+        )
+
+        val firstRowKeys = positionedRows.first()
+        assertEquals(10, firstRowKeys.size)
+        val leftMaxRight = firstRowKeys.take(5).maxOf { it.right }
+        val rightMinLeft = firstRowKeys.drop(5).minOf { it.left }
+        assertTrue("Expected split gap >= 90f, got ${rightMinLeft - leftMaxRight}", (rightMinLeft - leftMaxRight) >= 89.5f)
     }
 }

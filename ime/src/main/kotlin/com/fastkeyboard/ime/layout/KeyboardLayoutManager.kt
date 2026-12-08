@@ -7,11 +7,21 @@ import com.fastkeyboard.core.model.KeySpec
 import com.fastkeyboard.core.model.KeyType
 import com.fastkeyboard.core.model.KeyboardMode
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.ime.input.AndroidInputController
 
 data class PositionedKey(
     val spec: KeySpec,
     val rect: RectF,
+    val rowIndex: Int
+)
+
+internal data class KeyBox(
+    val spec: KeySpec,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
     val rowIndex: Int
 )
 
@@ -25,9 +35,10 @@ class KeyboardLayoutManager {
         mode: KeyboardMode,
         editorAction: EditorActionType,
         showNumberRow: Boolean = true,
-        activeLanguage: LanguageId = LanguageId.ENGLISH
+        activeLanguage: LanguageId = LanguageId.ENGLISH,
+        formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED
     ): List<List<KeySpec>> {
-        return when (mode) {
+        val baseRows = when (mode) {
             KeyboardMode.ALPHA -> when (activeLanguage) {
                 LanguageId.HINDI -> buildHindiRows(editorAction, showNumberRow)
                 LanguageId.ENGLISH,
@@ -36,6 +47,27 @@ class KeyboardLayoutManager {
             KeyboardMode.SYMBOLS_PAGE_1 -> buildSymbolsPage1Rows(editorAction, activeLanguage)
             KeyboardMode.SYMBOLS_PAGE_2 -> buildSymbolsPage2Rows(editorAction, activeLanguage)
             KeyboardMode.NUMBER_PAD -> buildNumberPadRows(editorAction)
+        }
+        if (formFactor != LayoutFormFactor.SPLIT || mode == KeyboardMode.NUMBER_PAD) {
+            return baseRows
+        }
+        // In Split mode, divide the bottom Spacebar into independent left/right thumb Space keys
+        return baseRows.mapIndexed { idx, row ->
+            if (idx == baseRows.lastIndex) {
+                row.flatMap { spec ->
+                    if (spec.type == KeyType.SPACE) {
+                        val halfWeight = (spec.weight / 2f).coerceAtLeast(1.5f)
+                        listOf(
+                            spec.copy(id = "space_left", weight = halfWeight),
+                            spec.copy(id = "space_right", weight = halfWeight)
+                        )
+                    } else {
+                        listOf(spec)
+                    }
+                }
+            } else {
+                row
+            }
         }
     }
 
@@ -48,11 +80,49 @@ class KeyboardLayoutManager {
         mode: KeyboardMode,
         editorAction: EditorActionType,
         showNumberRow: Boolean = true,
-        activeLanguage: LanguageId = LanguageId.ENGLISH
+        activeLanguage: LanguageId = LanguageId.ENGLISH,
+        formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
+        splitGapPx: Float = 0f
     ): List<List<PositionedKey>> {
+        return layoutKeyBoxes(
+            viewWidthPx = viewWidthPx,
+            viewHeightPx = viewHeightPx,
+            horizontalGapPx = horizontalGapPx,
+            verticalGapPx = verticalGapPx,
+            outerPaddingPx = outerPaddingPx,
+            mode = mode,
+            editorAction = editorAction,
+            showNumberRow = showNumberRow,
+            activeLanguage = activeLanguage,
+            formFactor = formFactor,
+            splitGapPx = splitGapPx
+        ).map { row ->
+            row.map { box ->
+                PositionedKey(
+                    spec = box.spec,
+                    rect = RectF(box.left, box.top, box.right, box.bottom),
+                    rowIndex = box.rowIndex
+                )
+            }
+        }
+    }
+
+    internal fun layoutKeyBoxes(
+        viewWidthPx: Int,
+        viewHeightPx: Int,
+        horizontalGapPx: Float,
+        verticalGapPx: Float,
+        outerPaddingPx: Float,
+        mode: KeyboardMode,
+        editorAction: EditorActionType,
+        showNumberRow: Boolean = true,
+        activeLanguage: LanguageId = LanguageId.ENGLISH,
+        formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
+        splitGapPx: Float = 0f
+    ): List<List<KeyBox>> {
         if (viewWidthPx <= 0 || viewHeightPx <= 0) return emptyList()
 
-        val rows = buildRows(mode, editorAction, showNumberRow, activeLanguage)
+        val rows = buildRows(mode, editorAction, showNumberRow, activeLanguage, formFactor)
         if (rows.isEmpty()) return emptyList()
 
         val usableHeight = (viewHeightPx - outerPaddingPx * 2f).coerceAtLeast(1f)
@@ -60,34 +130,80 @@ class KeyboardLayoutManager {
         val rowHeight = ((usableHeight - totalVGap) / rows.size).coerceAtLeast(1f)
         val usableWidth = (viewWidthPx - outerPaddingPx * 2f).coerceAtLeast(1f)
 
+        val isSplit = formFactor == LayoutFormFactor.SPLIT && mode != KeyboardMode.NUMBER_PAD
         val isLatinAlpha = mode == KeyboardMode.ALPHA && activeLanguage != LanguageId.HINDI
         val alphaSecondRowIndex = if (showNumberRow) 2 else 1
 
         return rows.mapIndexed { rowIndex, rowKeys ->
             val top = outerPaddingPx + rowIndex * (rowHeight + verticalGapPx)
             val bottom = top + rowHeight
-            val totalWeight = rowKeys.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
 
-            val rowTargetWeight = if (
-                isLatinAlpha &&
-                rowIndex == alphaSecondRowIndex &&
-                totalWeight < 10f
-            ) {
-                10f
+            if (isSplit && rowKeys.size >= 2) {
+                val splitIdx = if (rowIndex == rows.lastIndex) {
+                    val spaceRightIdx = rowKeys.indexOfFirst { it.id == "space_right" }
+                    if (spaceRightIdx > 0) spaceRightIdx else rowKeys.size / 2
+                } else {
+                    (rowKeys.size + 1) / 2
+                }
+                val leftKeys = rowKeys.subList(0, splitIdx)
+                val rightKeys = rowKeys.subList(splitIdx, rowKeys.size)
+                val effectiveSplitGap = splitGapPx.coerceIn(0f, usableWidth * 0.35f)
+                val sideUsableWidth = ((usableWidth - effectiveSplitGap) / 2f).coerceAtLeast(1f)
+
+                val leftTotalWeight = leftKeys.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+                val rightTotalWeight = rightKeys.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+                val maxSideWeight = maxOf(leftTotalWeight, rightTotalWeight)
+                val maxKeysPerSide = maxOf(leftKeys.size, rightKeys.size)
+                val unitW = ((sideUsableWidth - horizontalGapPx * (maxKeysPerSide - 1).coerceAtLeast(0)) / maxSideWeight)
+                    .coerceAtLeast(1f)
+
+                val positioned = ArrayList<KeyBox>(rowKeys.size)
+                var lx = outerPaddingPx
+                for (spec in leftKeys) {
+                    val kw = unitW * spec.weight
+                    positioned.add(KeyBox(spec, lx, top, lx + kw, bottom, rowIndex))
+                    lx += kw + horizontalGapPx
+                }
+
+                val rightStartX = viewWidthPx - outerPaddingPx -
+                    (unitW * rightTotalWeight + horizontalGapPx * (rightKeys.size - 1).coerceAtLeast(0))
+                var rx = rightStartX.coerceAtLeast(lx + effectiveSplitGap * 0.5f)
+                for (spec in rightKeys) {
+                    val kw = unitW * spec.weight
+                    positioned.add(KeyBox(spec, rx, top, rx + kw, bottom, rowIndex))
+                    rx += kw + horizontalGapPx
+                }
+                positioned
             } else {
-                totalWeight
-            }
+                val totalWeight = rowKeys.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+                val rowTargetWeight = if (
+                    isLatinAlpha &&
+                    rowIndex == alphaSecondRowIndex &&
+                    totalWeight < 10f
+                ) {
+                    10f
+                } else {
+                    totalWeight
+                }
 
-            val effectiveUnitWidth = (usableWidth - horizontalGapPx * (rowKeys.size - 1)) / rowTargetWeight
-            val actualRowContentWidth =
-                effectiveUnitWidth * totalWeight + horizontalGapPx * (rowKeys.size - 1)
-            var currentX = outerPaddingPx + ((usableWidth - actualRowContentWidth) / 2f).coerceAtLeast(0f)
+                val effectiveUnitWidth = (usableWidth - horizontalGapPx * (rowKeys.size - 1)) / rowTargetWeight
+                val actualRowContentWidth =
+                    effectiveUnitWidth * totalWeight + horizontalGapPx * (rowKeys.size - 1)
+                var currentX = outerPaddingPx + ((usableWidth - actualRowContentWidth) / 2f).coerceAtLeast(0f)
 
-            rowKeys.map { spec ->
-                val keyWidth = effectiveUnitWidth * spec.weight
-                val rect = RectF(currentX, top, currentX + keyWidth, bottom)
-                currentX += keyWidth + horizontalGapPx
-                PositionedKey(spec = spec, rect = rect, rowIndex = rowIndex)
+                rowKeys.map { spec ->
+                    val keyWidth = effectiveUnitWidth * spec.weight
+                    val box = KeyBox(
+                        spec = spec,
+                        left = currentX,
+                        top = top,
+                        right = currentX + keyWidth,
+                        bottom = bottom,
+                        rowIndex = rowIndex
+                    )
+                    currentX += keyWidth + horizontalGapPx
+                    box
+                }
             }
         }
     }

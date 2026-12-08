@@ -2,6 +2,7 @@ package com.fastkeyboard.core.state
 
 import com.fastkeyboard.core.model.EditorActionType
 import com.fastkeyboard.core.model.KeyboardMode
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.ShiftState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,5 +89,22 @@ class KeyboardStateMachineTest {
         assertTrue(state.isIncognito)
         assertTrue(state.isInputViewVisible)
         assertTrue(machine.currentRevision > initialRev)
+    }
+
+    @Test
+    fun `advanced mode transitions update form factor, gaming mode, and reset cursor gesture on finish`() {
+        val machine = KeyboardStateMachine()
+        machine.setFormFactor(LayoutFormFactor.ONE_HANDED_RIGHT)
+        machine.setGamingMode(true)
+        machine.setCursorGestureActive(true)
+
+        assertEquals(LayoutFormFactor.ONE_HANDED_RIGHT, machine.state.value.formFactor)
+        assertTrue(machine.state.value.isGamingMode)
+        assertTrue(machine.state.value.isCursorGestureActive)
+
+        machine.onFinishSession()
+        assertFalse(machine.state.value.isCursorGestureActive)
+        assertEquals(LayoutFormFactor.ONE_HANDED_RIGHT, machine.state.value.formFactor)
+        assertTrue(machine.state.value.isGamingMode)
     }
 }

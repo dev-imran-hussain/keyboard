@@ -7,6 +7,7 @@ import android.util.SparseArray
 import android.view.MotionEvent
 import com.fastkeyboard.core.model.KeyType
 import com.fastkeyboard.ime.layout.PositionedKey
+import kotlin.math.abs
 
 interface TouchCallbacks {
     fun onKeyDownVisual(key: PositionedKey)
@@ -16,6 +17,8 @@ interface TouchCallbacks {
     fun onAlternateCommit(key: PositionedKey)
     fun onPopupDismiss()
     fun onBackspaceRepeat()
+    fun onCursorGestureStateChanged(active: Boolean)
+    fun onCursorStep(deltaSteps: Int)
     fun onPressedKeysChanged(pressedIds: Set<String>)
 }
 
@@ -24,18 +27,23 @@ interface TouchCallbacks {
  * - Roll-over typing (committing earlier character key on subsequent pointer down)
  * - Configurable long-press timing and accelerating continuous backspace repeat
  * - Drag-to-select alternate character popups
+ * - Horizontal spacebar gesture for precise cursor positioning
  * - Sub-8ms hardware bounce deduplication
  */
 class TouchHandler(
     private val callbacks: TouchCallbacks,
     private var longPressTimeoutMs: Long = 350L,
-    private var repeatIntervalMs: Long = 55L
+    private var repeatIntervalMs: Long = 55L,
+    private val cursorActivationSlopPx: Float = 24f
 ) {
     private data class PointerEntry(
         var key: PositionedKey?,
+        var downX: Float = 0f,
+        var lastCursorX: Float = 0f,
         var committed: Boolean = false,
         var longPressTriggered: Boolean = false,
-        var selectingAlternates: Boolean = false
+        var selectingAlternates: Boolean = false,
+        var isCursorDragging: Boolean = false
     )
 
     private val pointers = SparseArray<PointerEntry>()
@@ -47,6 +55,9 @@ class TouchHandler(
     private var lastDownKeyId: String? = null
     private var lastDownElapsedMs: Long = 0L
 
+    private var cursorGestureEnabled: Boolean = true
+    private var cursorStepPx: Float = 32f
+
     fun updateLayout(newRows: List<List<PositionedKey>>) {
         rows = newRows
     }
@@ -54,6 +65,11 @@ class TouchHandler(
     fun updateTiming(longPressDelayMs: Long, backspaceRepeatMs: Long) {
         longPressTimeoutMs = longPressDelayMs.coerceIn(200L, 700L)
         repeatIntervalMs = backspaceRepeatMs.coerceIn(25L, 120L)
+    }
+
+    fun updateCursorGesture(enabled: Boolean, stepPx: Float) {
+        cursorGestureEnabled = enabled
+        cursorStepPx = stepPx.coerceAtLeast(10f)
     }
 
     fun onTouchEvent(event: MotionEvent): Boolean {
@@ -68,15 +84,41 @@ class TouchHandler(
                 for (i in 0 until event.pointerCount) {
                     val pointerId = event.getPointerId(i)
                     val entry = pointers.get(pointerId) ?: continue
+                    val x = event.getX(i)
+                    val y = event.getY(i)
+
                     if (entry.selectingAlternates) {
-                        callbacks.onAlternateDrag(event.getX(i))
+                        callbacks.onAlternateDrag(x)
                         continue
                     }
+
+                    if (entry.isCursorDragging) {
+                        handleCursorDragMove(entry, x)
+                        continue
+                    }
+
+                    if (cursorGestureEnabled &&
+                        entry.key?.spec?.type == KeyType.SPACE &&
+                        !entry.committed &&
+                        !entry.longPressTriggered &&
+                        abs(x - entry.downX) >= cursorActivationSlopPx
+                    ) {
+                        cancelTimers()
+                        entry.isCursorDragging = true
+                        entry.lastCursorX = entry.downX
+                        callbacks.onPopupDismiss()
+                        callbacks.onCursorGestureStateChanged(true)
+                        handleCursorDragMove(entry, x)
+                        continue
+                    }
+
                     if (entry.committed || entry.longPressTriggered) continue
-                    val hovered = findKeyAt(event.getX(i), event.getY(i))
+                    val hovered = findKeyAt(x, y)
                     if (hovered?.spec?.id != entry.key?.spec?.id) {
                         cancelTimers()
                         entry.key = hovered
+                        entry.downX = x
+                        entry.lastCursorX = x
                         if (hovered != null) {
                             callbacks.onKeyDownVisual(hovered)
                             scheduleLongPress(pointerId, hovered)
@@ -96,6 +138,9 @@ class TouchHandler(
                 if (entry != null) {
                     val key = entry.key
                     when {
+                        entry.isCursorDragging -> {
+                            callbacks.onCursorGestureStateChanged(false)
+                        }
                         entry.selectingAlternates && key != null -> {
                             callbacks.onAlternateCommit(key)
                         }
@@ -119,13 +164,32 @@ class TouchHandler(
 
     fun reset() {
         cancelTimers()
+        var hadCursorDrag = false
+        for (i in 0 until pointers.size()) {
+            if (pointers.valueAt(i).isCursorDragging) hadCursorDrag = true
+        }
         pointers.clear()
+        if (hadCursorDrag) {
+            callbacks.onCursorGestureStateChanged(false)
+        }
         callbacks.onPopupDismiss()
         notifyPressedChanged()
     }
 
+    private fun handleCursorDragMove(entry: PointerEntry, x: Float) {
+        var dx = x - entry.lastCursorX
+        while (abs(dx) >= cursorStepPx) {
+            val dir = if (dx > 0f) 1 else -1
+            callbacks.onCursorStep(dir)
+            entry.lastCursorX += dir * cursorStepPx
+            dx = x - entry.lastCursorX
+        }
+    }
+
     private fun handlePointerDown(event: MotionEvent, index: Int, isRollover: Boolean) {
-        val key = findKeyAt(event.getX(index), event.getY(index))
+        val x = event.getX(index)
+        val y = event.getY(index)
+        val key = findKeyAt(x, y)
         val now = SystemClock.elapsedRealtime()
         if (!isRollover && key != null && key.spec.id == lastDownKeyId && (now - lastDownElapsedMs) < 8L) {
             return
@@ -134,12 +198,12 @@ class TouchHandler(
         lastDownElapsedMs = now
 
         if (isRollover) {
-            // Commit any earlier non-functional character key immediately for snappy roll-over typing.
             for (i in 0 until pointers.size()) {
                 val prev = pointers.valueAt(i)
                 val prevKey = prev.key
                 if (prevKey != null && !prev.committed && !prev.longPressTriggered &&
-                    !prev.selectingAlternates && prevKey.spec.type == KeyType.CHARACTER
+                    !prev.selectingAlternates && !prev.isCursorDragging &&
+                    prevKey.spec.type == KeyType.CHARACTER
                 ) {
                     prev.committed = true
                     callbacks.onKeyCommit(prevKey)
@@ -149,7 +213,7 @@ class TouchHandler(
 
         cancelTimers()
         val pointerId = event.getPointerId(index)
-        pointers.put(pointerId, PointerEntry(key = key))
+        pointers.put(pointerId, PointerEntry(key = key, downX = x, lastCursorX = x))
         if (key != null) {
             callbacks.onKeyDownVisual(key)
             scheduleLongPress(pointerId, key)
@@ -160,7 +224,7 @@ class TouchHandler(
     private fun scheduleLongPress(pointerId: Int, key: PositionedKey) {
         val runnable = Runnable {
             val entry = pointers.get(pointerId) ?: return@Runnable
-            if (entry.committed || entry.key?.spec?.id != key.spec.id) return@Runnable
+            if (entry.committed || entry.isCursorDragging || entry.key?.spec?.id != key.spec.id) return@Runnable
             entry.longPressTriggered = true
 
             if (key.spec.type == KeyType.BACKSPACE) {

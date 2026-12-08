@@ -56,7 +56,7 @@ class ToolbarSuggestionView(
     private val chipRects = ArrayList<Pair<RectF, SuggestionChip>>(3)
     private val dismissSuggestionsRect = RectF()
     private val voiceBannerRect = RectF()
-    private val idleButtons = ArrayList<ToolbarActionButton>(7)
+    private val idleButtons = ArrayList<ToolbarActionButton>(8)
 
     private var suggestions: List<SuggestionChip> = emptyList()
     private var activeLanguage: LanguageId = LanguageId.ENGLISH
@@ -65,6 +65,7 @@ class ToolbarSuggestionView(
     private var isPasswordField: Boolean = false
     private var isIncognito: Boolean = false
     private var isVoiceListening: Boolean = false
+    private var isGamingMode: Boolean = false
 
     init {
         isFocusable = false
@@ -90,7 +91,8 @@ class ToolbarSuggestionView(
         numberPadActive: Boolean,
         passwordField: Boolean,
         incognito: Boolean,
-        voiceListening: Boolean = false
+        voiceListening: Boolean = false,
+        gamingModeActive: Boolean = false
     ) {
         activeLanguage = newLanguage
         suggestions = if (passwordField) emptyList() else newSuggestions.take(3)
@@ -99,6 +101,7 @@ class ToolbarSuggestionView(
         isPasswordField = passwordField
         isIncognito = incognito
         isVoiceListening = voiceListening
+        isGamingMode = gamingModeActive
         recomputeRects()
         invalidate()
     }
@@ -246,6 +249,10 @@ class ToolbarSuggestionView(
                 onTogglePanelClick(next)
             },
             Triple("🎙", false) { onVoiceClick() },
+            Triple(if (isGamingMode) "🎮" else "🎛", activePanel == PanelMode.MODES || isGamingMode) {
+                val next = if (activePanel == PanelMode.MODES) PanelMode.NONE else PanelMode.MODES
+                onTogglePanelClick(next)
+            },
             Triple("🎨", false) { onOpenThemesClick() }
         )
 

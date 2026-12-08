@@ -158,6 +158,7 @@ class KeyRenderer(
                 val isPressed = pressedKeyIds.contains(spec.id)
 
                 val bgPaint = when {
+                    spec.type == KeyType.SPACE && state.isCursorGestureActive -> accentKeyBgPaint
                     isPressed -> pressedKeyBgPaint
                     spec.type == KeyType.ENTER -> accentKeyBgPaint
                     spec.type == KeyType.SHIFT && state.shiftState == ShiftState.CAPS_LOCK -> accentKeyBgPaint
@@ -271,6 +272,7 @@ class KeyRenderer(
             }
             KeyType.LANGUAGE_SWITCH -> state.activeLanguage.displayLabel
             KeyType.SPACE -> when {
+                state.isCursorGestureActive -> "◀ Cursor ▶"
                 state.isIncognito -> "Incognito"
                 state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINDI -> "हिन्दी"
                 state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINGLISH -> "Hinglish"

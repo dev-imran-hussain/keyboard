@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0-phase8] — 2026-12-08
+### Added
+- **Phase 8 — Advanced Keyboard Modes:**
+  - Added `PanelMode.MODES` and `AdvancedModePreferences` (`formFactor`, `oneHandedWidthFraction`, `splitGapDp`, `cursorGestureEnabled`, `cursorGestureSensitivity`, `gamingModeEnabled`, `gamingDisableSound`, `gamingDisableHaptics`, `gamingDisableAnimations`) across `:core`, `:data`, `:ime`, and `:ui`.
+  - Implemented Spacebar horizontal cursor control in `TouchHandler` (`cursorActivationSlopPx`, `cursorStepPx` scaled by sensitivity, Space tap suppression after drag), `KeyRenderer` (`"◀ Cursor ▶"` active feedback), and `KeyboardService` (`inputController.moveHorizontal(deltaSteps)` + light haptic ticks).
+  - Implemented One-Handed mode (`ONE_HANDED_LEFT`, `ONE_HANDED_RIGHT`, adjustable width `72%–90%`) with side gutter (`Expand` to `DOCKED` & `Swap` side controls).
+  - Implemented Floating keyboard (`LayoutFormFactor.FLOATING`) inside the IME window (no `SYSTEM_ALERT_WINDOW`) using draggable top bar (`"☰ Drag Floating"` + `"Dock"`), scaled floating height, `onEvaluateFullscreenMode()`, and `onComputeInsets` (`TOUCHABLE_INSETS_REGION`) so touches outside the card pass through to the host app.
+  - Implemented Split keyboard (`LayoutFormFactor.SPLIT`) in `KeyboardLayoutManager` dividing rows into left/right halves with adjustable center gap (`36–140 dp`) and split left/right thumb Space keys (`space_left`, `space_right`).
+  - Implemented dedicated Gaming Mode (`isGamingMode`) suppressing key preview popups, RGB animations, background AI/spell suggestions, and optional sound/haptics.
+  - Linked `formFactor` and `gamingModeEnabled` to `KeyboardProfile` (`RoomProfileRepository`) and added `PanelMode.MODES` (`🎛` / `🎮` toolbar button) + **Advanced Keyboard Modes & Gaming** settings in `ProfilesAndTypingScreen`.
+  - Added Phase 8 unit tests across `:core` (`KeyboardStateMachineTest`), `:data` (`SettingsRepositoryTest`), and `:ime` (`KeyboardLayoutManagerTest` with pure JVM `KeyBox` geometry); verified `.\gradlew.bat assembleDebug test` (`45` distinct unit test cases passing).
+
 ## [0.7.0-phase7] — 2026-12-08
 ### Added
 - **Phase 7 — Optional Advanced AI & Voice Typing:**

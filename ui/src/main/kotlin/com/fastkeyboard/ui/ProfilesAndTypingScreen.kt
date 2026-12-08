@@ -2,6 +2,7 @@ package com.fastkeyboard.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.data.preferences.SettingsRepository
 import com.fastkeyboard.data.profiles.ProfileRepository
 import kotlinx.coroutines.launch
@@ -51,6 +54,7 @@ fun ProfilesAndTypingScreen(
     val settings by settingsRepository.settings.collectAsState()
     val profiles by profileRepository.profiles.collectAsState()
     val typing = settings.typing
+    val advanced = settings.advanced
     val scope = rememberCoroutineScope()
 
     var showNewProfileDialog by remember { mutableStateOf(false) }
@@ -83,7 +87,7 @@ fun ProfilesAndTypingScreen(
                     }
                 }
                 Text(
-                    "Each profile binds a theme, default language, and typing feel.",
+                    "Each profile binds a theme, default language, typing feel, form factor, and Gaming Mode.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -111,8 +115,9 @@ fun ProfilesAndTypingScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(profile.name, style = MaterialTheme.typography.titleSmall)
+                                val gamingBadge = if (profile.gamingModeEnabled) " • Gaming" else ""
                                 Text(
-                                    "${profile.language.displayLabel} • Key ${(profile.typing.keySizeScale * 100).roundToInt()}%",
+                                    "${profile.language.displayLabel} • ${profile.formFactor.label}$gamingBadge • Key ${(profile.typing.keySizeScale * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -293,6 +298,125 @@ fun ProfilesAndTypingScreen(
                 )
             }
         }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Advanced Keyboard Modes & Gaming",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "Switch between docked, one-handed, floating, and split ergonomic layouts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LayoutFormFactor.entries.forEach { factor ->
+                        FilterChip(
+                            selected = advanced.formFactor == factor,
+                            onClick = {
+                                settingsRepository.update {
+                                    it.copy(advanced = it.advanced.copy(formFactor = factor))
+                                }
+                            },
+                            label = { Text(factor.label) }
+                        )
+                    }
+                }
+                if (advanced.formFactor == LayoutFormFactor.ONE_HANDED_LEFT ||
+                    advanced.formFactor == LayoutFormFactor.ONE_HANDED_RIGHT
+                ) {
+                    SettingSliderRow(
+                        title = "One-Handed Width",
+                        valueLabel = "${(advanced.oneHandedWidthFraction * 100).roundToInt()}%",
+                        value = advanced.oneHandedWidthFraction,
+                        range = 0.72f..0.90f,
+                        onValueChange = { fraction ->
+                            settingsRepository.update {
+                                it.copy(advanced = it.advanced.copy(oneHandedWidthFraction = fraction))
+                            }
+                        }
+                    )
+                }
+                if (advanced.formFactor == LayoutFormFactor.SPLIT) {
+                    SettingSliderRow(
+                        title = "Split Center Gap",
+                        valueLabel = "${advanced.splitGapDp.roundToInt()} dp",
+                        value = advanced.splitGapDp,
+                        range = 36f..140f,
+                        onValueChange = { gap ->
+                            settingsRepository.update {
+                                it.copy(advanced = it.advanced.copy(splitGapDp = gap))
+                            }
+                        }
+                    )
+                }
+                SettingSwitchRow(
+                    title = "Spacebar Cursor Control",
+                    subtitle = "Drag left or right on the Spacebar to move the text cursor",
+                    checked = advanced.cursorGestureEnabled,
+                    onCheckedChange = { enabled ->
+                        settingsRepository.update {
+                            it.copy(advanced = it.advanced.copy(cursorGestureEnabled = enabled))
+                        }
+                    }
+                )
+                if (advanced.cursorGestureEnabled) {
+                    SettingSliderRow(
+                        title = "Cursor Drag Sensitivity",
+                        valueLabel = "${(advanced.cursorGestureSensitivity * 100).roundToInt()}%",
+                        value = advanced.cursorGestureSensitivity,
+                        range = 0.5f..2.0f,
+                        onValueChange = { sens ->
+                            settingsRepository.update {
+                                it.copy(advanced = it.advanced.copy(cursorGestureSensitivity = sens))
+                            }
+                        }
+                    )
+                }
+                SettingSwitchRow(
+                    title = "Gaming Mode",
+                    subtitle = "Low-distraction mode: disables key popups, RGB animations, and background AI suggestions",
+                    checked = advanced.gamingModeEnabled,
+                    onCheckedChange = { enabled ->
+                        settingsRepository.update {
+                            it.copy(advanced = it.advanced.copy(gamingModeEnabled = enabled))
+                        }
+                    }
+                )
+                if (advanced.gamingModeEnabled) {
+                    SettingSwitchRow(
+                        title = "Mute Sound in Gaming Mode",
+                        subtitle = "Suppress keypress audio while Gaming Mode is active",
+                        checked = advanced.gamingDisableSound,
+                        onCheckedChange = { enabled ->
+                            settingsRepository.update {
+                                it.copy(advanced = it.advanced.copy(gamingDisableSound = enabled))
+                            }
+                        }
+                    )
+                    SettingSwitchRow(
+                        title = "Disable Haptics in Gaming Mode",
+                        subtitle = "Turn off vibration ticks while Gaming Mode is active",
+                        checked = advanced.gamingDisableHaptics,
+                        onCheckedChange = { enabled ->
+                            settingsRepository.update {
+                                it.copy(advanced = it.advanced.copy(gamingDisableHaptics = enabled))
+                            }
+                        }
+                    )
+                }
+            }
+        }
     }
 
     if (showNewProfileDialog) {
@@ -315,7 +439,9 @@ fun ProfilesAndTypingScreen(
                             name = newProfileName,
                             themeId = settings.activeThemeId,
                             language = settings.activeLanguage,
-                            typing = settings.typing
+                            typing = settings.typing,
+                            formFactor = settings.advanced.formFactor,
+                            gamingModeEnabled = settings.advanced.gamingModeEnabled
                         ).onSuccess { created ->
                             profileRepository.switchProfile(created.id)
                             showNewProfileDialog = false

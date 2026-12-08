@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.fastkeyboard.core.coroutines.DispatcherProvider
+import com.fastkeyboard.core.model.AdvancedModePreferences
 import com.fastkeyboard.core.model.AiPreferences
 import com.fastkeyboard.core.model.AppearancePreferences
 import com.fastkeyboard.core.model.BuiltInThemes
@@ -20,6 +21,7 @@ import com.fastkeyboard.core.model.ClipboardPreferences
 import com.fastkeyboard.core.model.DateFormatPreset
 import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LanguagePreferences
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.TypingPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +43,7 @@ data class BasicKeyboardSettings(
     val appearance: AppearancePreferences = AppearancePreferences(),
     val clipboard: ClipboardPreferences = ClipboardPreferences(),
     val ai: AiPreferences = AiPreferences(),
+    val advanced: AdvancedModePreferences = AdvancedModePreferences(),
     val dateFormatPreset: DateFormatPreset = DateFormatPreset.MEDIUM_DATE,
     val timeFormatPreset: DateFormatPreset = DateFormatPreset.TIME_12,
     val incognitoMode: Boolean = false
@@ -156,6 +159,15 @@ class DataStoreSettingsRepository(
                     prefs[KEY_VOICE_TYPING] = updated.ai.voiceTypingEnabled
                     prefs[KEY_TRANSLATE_SRC] = updated.ai.translationSourceCode
                     prefs[KEY_TRANSLATE_TGT] = updated.ai.translationTargetCode
+                    prefs[KEY_FORM_FACTOR] = updated.advanced.formFactor.name
+                    prefs[KEY_ONE_HAND_WIDTH] = updated.advanced.oneHandedWidthFraction
+                    prefs[KEY_SPLIT_GAP] = updated.advanced.splitGapDp
+                    prefs[KEY_CURSOR_GESTURE] = updated.advanced.cursorGestureEnabled
+                    prefs[KEY_CURSOR_SENSITIVITY] = updated.advanced.cursorGestureSensitivity
+                    prefs[KEY_GAMING_MODE] = updated.advanced.gamingModeEnabled
+                    prefs[KEY_GAMING_NO_SOUND] = updated.advanced.gamingDisableSound
+                    prefs[KEY_GAMING_NO_HAPTIC] = updated.advanced.gamingDisableHaptics
+                    prefs[KEY_GAMING_NO_ANIM] = updated.advanced.gamingDisableAnimations
                     prefs[KEY_INCOGNITO] = updated.incognitoMode
                 }
             }
@@ -229,12 +241,27 @@ class DataStoreSettingsRepository(
             translationTargetCode = this[KEY_TRANSLATE_TGT] ?: "hi"
         )
 
+        val advanced = AdvancedModePreferences(
+            formFactor = this[KEY_FORM_FACTOR]?.let { name ->
+                runCatching { LayoutFormFactor.valueOf(name) }.getOrNull()
+            } ?: LayoutFormFactor.DOCKED,
+            oneHandedWidthFraction = (this[KEY_ONE_HAND_WIDTH] ?: 0.80f).coerceIn(0.72f, 0.90f),
+            splitGapDp = (this[KEY_SPLIT_GAP] ?: 64f).coerceIn(36f, 140f),
+            cursorGestureEnabled = this[KEY_CURSOR_GESTURE] ?: true,
+            cursorGestureSensitivity = (this[KEY_CURSOR_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            gamingModeEnabled = this[KEY_GAMING_MODE] ?: false,
+            gamingDisableSound = this[KEY_GAMING_NO_SOUND] ?: true,
+            gamingDisableHaptics = this[KEY_GAMING_NO_HAPTIC] ?: false,
+            gamingDisableAnimations = this[KEY_GAMING_NO_ANIM] ?: true
+        )
+
         return BasicKeyboardSettings(
             language = languagePrefs,
             typing = typing,
             appearance = appearance,
             clipboard = clipboard,
             ai = ai,
+            advanced = advanced,
             dateFormatPreset = datePreset,
             timeFormatPreset = timePreset,
             incognitoMode = this[KEY_INCOGNITO] ?: false
@@ -284,6 +311,15 @@ class DataStoreSettingsRepository(
         val KEY_VOICE_TYPING = booleanPreferencesKey("ai_voice_typing")
         val KEY_TRANSLATE_SRC = stringPreferencesKey("ai_translate_src")
         val KEY_TRANSLATE_TGT = stringPreferencesKey("ai_translate_tgt")
+        val KEY_FORM_FACTOR = stringPreferencesKey("adv_form_factor")
+        val KEY_ONE_HAND_WIDTH = floatPreferencesKey("adv_one_hand_width")
+        val KEY_SPLIT_GAP = floatPreferencesKey("adv_split_gap_dp")
+        val KEY_CURSOR_GESTURE = booleanPreferencesKey("adv_cursor_gesture")
+        val KEY_CURSOR_SENSITIVITY = floatPreferencesKey("adv_cursor_sensitivity")
+        val KEY_GAMING_MODE = booleanPreferencesKey("adv_gaming_mode")
+        val KEY_GAMING_NO_SOUND = booleanPreferencesKey("adv_gaming_no_sound")
+        val KEY_GAMING_NO_HAPTIC = booleanPreferencesKey("adv_gaming_no_haptic")
+        val KEY_GAMING_NO_ANIM = booleanPreferencesKey("adv_gaming_no_anim")
         val KEY_INCOGNITO = booleanPreferencesKey("incognito_mode")
     }
 }
@@ -311,6 +347,11 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
             maxUnpinnedEntries = raw.clipboard.maxUnpinnedEntries.coerceIn(10, 200),
             maxEntryBytes = raw.clipboard.maxEntryBytes.coerceIn(8_192, 262_144),
             retentionDays = raw.clipboard.retentionDays.coerceIn(0, 365)
+        ),
+        advanced = raw.advanced.copy(
+            oneHandedWidthFraction = raw.advanced.oneHandedWidthFraction.coerceIn(0.72f, 0.90f),
+            splitGapDp = raw.advanced.splitGapDp.coerceIn(36f, 140f),
+            cursorGestureSensitivity = raw.advanced.cursorGestureSensitivity.coerceIn(0.5f, 2.0f)
         )
     )
 }

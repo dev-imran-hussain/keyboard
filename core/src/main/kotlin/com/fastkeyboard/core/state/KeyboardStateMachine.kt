@@ -4,6 +4,7 @@ import com.fastkeyboard.core.model.EditorActionType
 import com.fastkeyboard.core.model.KeyboardMode
 import com.fastkeyboard.core.model.KeyboardState
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.PanelMode
 import com.fastkeyboard.core.model.ShiftState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +44,7 @@ class KeyboardStateMachine(
                 panelMode = PanelMode.NONE,
                 shiftState = ShiftState.LOWERCASE,
                 isInputViewVisible = true,
+                isCursorGestureActive = false,
                 composingWord = ""
             )
         }
@@ -54,6 +56,7 @@ class KeyboardStateMachine(
             it.copy(
                 isInputViewVisible = false,
                 panelMode = PanelMode.NONE,
+                isCursorGestureActive = false,
                 composingWord = "",
                 shiftState = if (it.shiftState == ShiftState.CAPS_LOCK) ShiftState.CAPS_LOCK else ShiftState.LOWERCASE
             )
@@ -166,5 +169,17 @@ class KeyboardStateMachine(
 
     fun setIncognito(enabled: Boolean) {
         _state.update { it.copy(isIncognito = enabled) }
+    }
+
+    fun setFormFactor(formFactor: LayoutFormFactor) {
+        _state.update { it.copy(formFactor = formFactor) }
+    }
+
+    fun setGamingMode(enabled: Boolean) {
+        _state.update { it.copy(isGamingMode = enabled) }
+    }
+
+    fun setCursorGestureActive(active: Boolean) {
+        _state.update { it.copy(isCursorGestureActive = active) }
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import com.fastkeyboard.core.model.LayoutFormFactor
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -193,7 +194,9 @@ class SettingsActivity : ComponentActivity() {
                 name: String,
                 themeId: String?,
                 language: LanguageId,
-                typing: TypingPreferences
+                typing: TypingPreferences,
+                formFactor: LayoutFormFactor,
+                gamingModeEnabled: Boolean
             ) = Result.failure<KeyboardProfile>(UnsupportedOperationException())
             override suspend fun updateCurrentProfileFromSettings() = Result.success(Unit)
             override suspend fun deleteProfile(profileId: Long) = Unit

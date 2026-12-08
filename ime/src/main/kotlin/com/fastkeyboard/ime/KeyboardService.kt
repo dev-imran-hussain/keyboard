@@ -1,6 +1,7 @@
 package com.fastkeyboard.ime
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,17 +9,24 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.UserManager
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.fastkeyboard.intelligence.AiResult
 import com.fastkeyboard.intelligence.UnavailabilityReason
 import com.fastkeyboard.intelligence.VoiceState
+import com.fastkeyboard.core.model.AdvancedModePreferences
 import com.fastkeyboard.core.model.BuiltInThemes
 import com.fastkeyboard.core.model.ClipboardItem
 import com.fastkeyboard.core.model.CustomShortcutItem
@@ -26,7 +34,9 @@ import com.fastkeyboard.core.model.FontOption
 import com.fastkeyboard.core.model.KeyCode
 import com.fastkeyboard.core.model.KeyType
 import com.fastkeyboard.core.model.KeyboardMode
+import com.fastkeyboard.core.model.KeyboardThemeTokens
 import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.LocalGifItem
 import com.fastkeyboard.core.model.PanelMode
 import com.fastkeyboard.core.model.SuggestionChip
@@ -75,10 +85,21 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     private lateinit var stateMachine: KeyboardStateMachine
     private lateinit var clipboardMonitor: ClipboardMonitor
 
-    private var rootContainer: LinearLayout? = null
+    private var rootFrame: FrameLayout? = null
+    private var dockedOuterRow: LinearLayout? = null
+    private var keyboardCardWrapper: LinearLayout? = null
+    private var oneHandedGutter: LinearLayout? = null
+    private var gutterExpandBtn: TextView? = null
+    private var gutterSwapBtn: TextView? = null
+    private var floatingHandleBar: LinearLayout? = null
+    private var floatingTitleText: TextView? = null
+    private var floatingDockBtn: TextView? = null
     private var toolbarView: ToolbarSuggestionView? = null
     private var panelHost: ProductivityPanelHost? = null
     private var keyboardView: KeyboardView? = null
+    private var floatingMarginLeftPx: Int = -1
+    private var floatingMarginTopPx: Int = -1
+    private var lastAppliedFormFactor: LayoutFormFactor? = null
     private var serviceScope: CoroutineScope? = null
     private var suggestionJob: Job? = null
     private var themeLoadJob: Job? = null
@@ -120,7 +141,9 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         clipboardMonitor.start()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun onCreateInputView(): View {
+        val density = resources.displayMetrics.density
         val toolbar = ToolbarSuggestionView(
             context = this,
             onLanguageCycleClick = { cycleLanguage() },
@@ -147,8 +170,41 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             layoutManager = KeyboardLayoutManager(),
             callbacks = this
         )
-        val container = LinearLayout(this).apply {
+
+        val handleTitle = TextView(this).apply {
+            text = "☰ Drag Floating"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((10f * density).toInt(), (6f * density).toInt(), (8f * density).toInt(), (6f * density).toInt())
+        }
+        val dockBtn = TextView(this).apply {
+            text = "Dock"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding((10f * density).toInt(), (4f * density).toInt(), (10f * density).toInt(), (4f * density).toInt())
+            setOnClickListener { onSetFormFactor(LayoutFormFactor.DOCKED) }
+        }
+        val handleBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            addView(handleTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(dockBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = (8f * density).toInt()
+            })
+        }
+
+        val cardWrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(
+                handleBar,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
             addView(
                 toolbar,
                 LinearLayout.LayoutParams(
@@ -172,11 +228,129 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             )
         }
 
+        val expandBtn = TextView(this).apply {
+            text = "⤢"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+            setPadding((6f * density).toInt(), (12f * density).toInt(), (6f * density).toInt(), (12f * density).toInt())
+            setOnClickListener { onSetFormFactor(LayoutFormFactor.DOCKED) }
+        }
+        val swapBtn = TextView(this).apply {
+            text = "⇄"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+            setPadding((6f * density).toInt(), (12f * density).toInt(), (6f * density).toInt(), (12f * density).toInt())
+            setOnClickListener {
+                val cur = deps.settingsRepository.settings.value.advanced.formFactor
+                val next = if (cur == LayoutFormFactor.ONE_HANDED_LEFT) {
+                    LayoutFormFactor.ONE_HANDED_RIGHT
+                } else {
+                    LayoutFormFactor.ONE_HANDED_LEFT
+                }
+                onSetFormFactor(next)
+            }
+        }
+        val gutter = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            addView(
+                expandBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (12f * density).toInt() }
+            )
+            addView(
+                swapBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        val outerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            addView(
+                cardWrapper,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        val root = FrameLayout(this).apply {
+            addView(
+                outerRow,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        var dragStartRawX = 0f
+        var dragStartRawY = 0f
+        var startLeftMargin = 0
+        var startTopMargin = 0
+        handleBar.setOnTouchListener { _, event ->
+            val card = keyboardCardWrapper ?: return@setOnTouchListener false
+            val parent = rootFrame ?: return@setOnTouchListener false
+            if (deps.settingsRepository.settings.value.advanced.formFactor != LayoutFormFactor.FLOATING) {
+                return@setOnTouchListener false
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragStartRawX = event.rawX
+                    dragStartRawY = event.rawY
+                    val lp = card.layoutParams as? FrameLayout.LayoutParams
+                    startLeftMargin = lp?.leftMargin ?: floatingMarginLeftPx.coerceAtLeast(0)
+                    startTopMargin = lp?.topMargin ?: floatingMarginTopPx.coerceAtLeast(0)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - dragStartRawX).toInt()
+                    val dy = (event.rawY - dragStartRawY).toInt()
+                    val maxX = (parent.width - card.width).coerceAtLeast(0)
+                    val maxY = (parent.height - card.height).coerceAtLeast(0)
+                    val nextX = (startLeftMargin + dx).coerceIn(0, maxX)
+                    val nextY = (startTopMargin + dy).coerceIn(0, maxY)
+                    floatingMarginLeftPx = nextX
+                    floatingMarginTopPx = nextY
+                    val lp = (card.layoutParams as? FrameLayout.LayoutParams) ?: return@setOnTouchListener false
+                    lp.leftMargin = nextX
+                    lp.topMargin = nextY
+                    card.layoutParams = lp
+                    parent.requestLayout()
+                    window?.window?.decorView?.requestLayout()
+                    true
+                }
+                else -> false
+            }
+        }
+
         toolbarView = toolbar
         panelHost = panels
         keyboardView = kbView
-        rootContainer = container
-        kbView.updatePreferences(deps.settingsRepository.settings.value.typing)
+        floatingHandleBar = handleBar
+        floatingTitleText = handleTitle
+        floatingDockBtn = dockBtn
+        oneHandedGutter = gutter
+        gutterExpandBtn = expandBtn
+        gutterSwapBtn = swapBtn
+        keyboardCardWrapper = cardWrapper
+        dockedOuterRow = outerRow
+        rootFrame = root
+        lastAppliedFormFactor = null
+
+        val initialSettings = deps.settingsRepository.settings.value
+        kbView.updatePreferences(initialSettings.typing, initialSettings.advanced)
+        stateMachine.setFormFactor(initialSettings.advanced.formFactor)
+        stateMachine.setGamingMode(initialSettings.advanced.gamingModeEnabled)
+        panels.updateAdvancedModes(initialSettings.advanced)
+        applyFormFactorLayout(initialSettings.advanced)
 
         serviceScope?.cancel()
         val scope = CoroutineScope(SupervisorJob() + deps.dispatchers.mainImmediate)
@@ -196,13 +370,21 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             ) { settings, _ ->
                 settings to deps.themeRepository.getThemeOrDefault(settings.activeThemeId)
             }.collectLatest { (settings, theme) ->
-                keyboardView?.updatePreferences(settings.typing)
+                keyboardView?.updatePreferences(settings.typing, settings.advanced)
+                panelHost?.updateAdvancedModes(settings.advanced)
+                if (stateMachine.state.value.formFactor != settings.advanced.formFactor) {
+                    stateMachine.setFormFactor(settings.advanced.formFactor)
+                }
+                if (stateMachine.state.value.isGamingMode != settings.advanced.gamingModeEnabled) {
+                    stateMachine.setGamingMode(settings.advanced.gamingModeEnabled)
+                }
+                applyFormFactorLayout(settings.advanced)
                 (deps.languageEngines[LanguageId.HINGLISH] as? HinglishEngine)?.autoConvertOnSpace =
                     settings.hinglishAutoConvertOnSpace
                 if (stateMachine.state.value.activeLanguage != settings.activeLanguage) {
                     stateMachine.setLanguage(settings.activeLanguage)
                 }
-                applyThemeAsync(theme, settings.rgbAnimationsEnabled)
+                applyThemeAsync(theme, settings.rgbAnimationsEnabled && !settings.advanced.gamingModeEnabled)
                 panelHost?.updateSnippetsAndContacts(
                     newSnippets = deps.snippetRepository.snippets.value,
                     newContacts = deps.quickContactRepository.contacts.value,
@@ -249,7 +431,35 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 panelHost?.updateGifs(gifs, stateMachine.state.value.supportsGifContent)
             }
         }
-        return container
+        return root
+    }
+
+    override fun onEvaluateFullscreenMode(): Boolean {
+        if (deps.settingsRepository.settings.value.advanced.formFactor == LayoutFormFactor.FLOATING) {
+            return false
+        }
+        return super.onEvaluateFullscreenMode()
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        val root = rootFrame
+        val card = keyboardCardWrapper
+        if (deps.settingsRepository.settings.value.advanced.formFactor == LayoutFormFactor.FLOATING &&
+            root != null && card != null && root.height > 0 && card.width > 0 && card.height > 0
+        ) {
+            val rootTop = root.top
+            outInsets.contentTopInsets = rootTop + root.height
+            outInsets.visibleTopInsets = rootTop + root.height
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+            outInsets.touchableRegion.set(
+                card.left.coerceAtLeast(0),
+                rootTop + card.top.coerceAtLeast(0),
+                card.right.coerceAtMost(root.width),
+                rootTop + card.bottom.coerceAtMost(root.height)
+            )
+            return
+        }
+        super.onComputeInsets(outInsets)
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -328,7 +538,15 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         panelHost = null
         keyboardView?.dismissPopups()
         keyboardView = null
-        rootContainer = null
+        floatingHandleBar = null
+        floatingTitleText = null
+        floatingDockBtn = null
+        oneHandedGutter = null
+        gutterExpandBtn = null
+        gutterSwapBtn = null
+        keyboardCardWrapper = null
+        dockedOuterRow = null
+        rootFrame = null
         releaseCachedBitmap()
         super.onDestroy()
     }
@@ -336,11 +554,15 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     // --- TouchCallbacks ---
 
     override fun onKeyDownVisual(key: PositionedKey) {
-        val typing = deps.settingsRepository.settings.value.typing
-        feedbackController.performHaptic(typing.hapticEnabled, typing.hapticIntensity)
-        feedbackController.performKeySound(typing.soundEnabled, typing.soundVolume, key.spec.isFunctional)
+        val settings = deps.settingsRepository.settings.value
+        val typing = settings.typing
+        val adv = settings.advanced
+        val hapticOn = typing.hapticEnabled && !(adv.gamingModeEnabled && adv.gamingDisableHaptics)
+        val soundOn = typing.soundEnabled && !(adv.gamingModeEnabled && adv.gamingDisableSound)
+        feedbackController.performHaptic(hapticOn, typing.hapticIntensity)
+        feedbackController.performKeySound(soundOn, typing.soundVolume, key.spec.isFunctional)
 
-        if (key.spec.type == KeyType.CHARACTER) {
+        if (key.spec.type == KeyType.CHARACTER && !adv.gamingModeEnabled) {
             val state = stateMachine.state.value
             val label = if (state.isUppercaseActive) key.spec.shiftedLabel else key.spec.primaryLabel
             keyboardView?.showKeyPreview(key, label)
@@ -517,8 +739,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     override fun onBackspaceRepeat() {
-        val typing = deps.settingsRepository.settings.value.typing
-        feedbackController.performHaptic(typing.hapticEnabled, typing.hapticIntensity, baseDurationMs = 8L)
+        val settings = deps.settingsRepository.settings.value
+        val typing = settings.typing
+        val adv = settings.advanced
+        val hapticOn = typing.hapticEnabled && !(adv.gamingModeEnabled && adv.gamingDisableHaptics)
+        feedbackController.performHaptic(hapticOn, typing.hapticIntensity, baseDurationMs = 8L)
         if (inlineSearchActive) {
             if (inlineSearchQuery.isNotEmpty()) {
                 inlineSearchQuery = inlineSearchQuery.dropLast(1)
@@ -527,6 +752,28 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             return
         }
         handleBackspace()
+    }
+
+    override fun onCursorGestureStateChanged(active: Boolean) {
+        stateMachine.setCursorGestureActive(active)
+        if (active) {
+            keyboardView?.dismissPopups()
+            val state = stateMachine.state.value
+            if (state.composingWord.isNotEmpty()) {
+                inputController.finishComposingText()
+                clearComposingState()
+            }
+        }
+    }
+
+    override fun onCursorStep(deltaSteps: Int) {
+        if (deltaSteps == 0) return
+        if (inputController.moveHorizontal(deltaSteps)) {
+            val settings = deps.settingsRepository.settings.value
+            val adv = settings.advanced
+            val hapticOn = settings.typing.hapticEnabled && !(adv.gamingModeEnabled && adv.gamingDisableHaptics)
+            feedbackController.performHaptic(hapticOn, settings.typing.hapticIntensity, baseDurationMs = 5L)
+        }
     }
 
     override fun onPressedKeysChanged(pressedIds: Set<String>) {
@@ -557,6 +804,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 stateMachine.state.value.supportsGifContent
             )
             PanelMode.AI_ASSISTANT -> refreshAiPanelSource()
+            PanelMode.MODES -> panelHost?.updateAdvancedModes(deps.settingsRepository.settings.value.advanced)
             PanelMode.KAOMOJI_SYMBOLS,
             PanelMode.NONE -> Unit
         }
@@ -759,6 +1007,32 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         openSettingsTab("ai")
     }
 
+    override fun onSetFormFactor(formFactor: LayoutFormFactor) {
+        deps.settingsRepository.update { cur ->
+            cur.copy(advanced = cur.advanced.copy(formFactor = formFactor))
+        }
+        stateMachine.setFormFactor(formFactor)
+    }
+
+    override fun onToggleGamingMode(enabled: Boolean) {
+        deps.settingsRepository.update { cur ->
+            cur.copy(advanced = cur.advanced.copy(gamingModeEnabled = enabled))
+        }
+        stateMachine.setGamingMode(enabled)
+        if (enabled) {
+            suggestionJob?.cancel()
+            latestSuggestions = emptyList()
+            keyboardView?.dismissPopups()
+            updateToolbarNow()
+        }
+    }
+
+    override fun onToggleCursorGesture(enabled: Boolean) {
+        deps.settingsRepository.update { cur ->
+            cur.copy(advanced = cur.advanced.copy(cursorGestureEnabled = enabled))
+        }
+    }
+
     // --- Internal Logic ---
 
     private fun handleInlineSearchKey(type: KeyType, code: Int, text: String) {
@@ -824,7 +1098,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     private fun evaluateIntelligenceForCursor(isPasswordField: Boolean) {
-        if (isPasswordField || !deps.privacyController.activePolicy.value.allowSuggestions) {
+        val gamingMode = deps.settingsRepository.settings.value.advanced.gamingModeEnabled
+        if (isPasswordField || gamingMode || !deps.privacyController.activePolicy.value.allowSuggestions) {
             pendingShortcut = null
             latestSuggestions = emptyList()
             updateToolbarNow()
@@ -978,7 +1253,151 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             keyboardView?.applyTheme(tokens, bitmap, typeface, rgbAnimationsEnabled)
             toolbarView?.applyTheme(tokens, typeface)
             panelHost?.applyTheme(tokens)
+            applyModeContainerTheme(tokens)
         }
+    }
+
+    private fun applyModeContainerTheme(tokens: KeyboardThemeTokens) {
+        val density = resources.displayMetrics.density
+        val isFloating = deps.settingsRepository.settings.value.advanced.formFactor == LayoutFormFactor.FLOATING
+        keyboardCardWrapper?.background = if (isFloating) {
+            GradientDrawable().apply {
+                setColor(tokens.backgroundColor)
+                cornerRadius = 14f * density
+                setStroke((1.5f * density).toInt().coerceAtLeast(1), tokens.accentColor)
+            }
+        } else {
+            null
+        }
+        floatingHandleBar?.setBackgroundColor(tokens.functionalKeyBackgroundColor)
+        floatingTitleText?.setTextColor(tokens.keyTextColor)
+        floatingDockBtn?.apply {
+            setTextColor(tokens.keyTextColor)
+            background = GradientDrawable().apply {
+                setColor(tokens.accentColor)
+                cornerRadius = 8f * density
+            }
+        }
+        val gutterBg = GradientDrawable().apply {
+            setColor(tokens.functionalKeyBackgroundColor)
+            cornerRadius = 10f * density
+        }
+        gutterExpandBtn?.apply {
+            setTextColor(tokens.keyTextColor)
+            background = gutterBg.constantState?.newDrawable()?.mutate()
+        }
+        gutterSwapBtn?.apply {
+            setTextColor(tokens.keyTextColor)
+            background = gutterBg.constantState?.newDrawable()?.mutate()
+        }
+    }
+
+    private fun applyFormFactorLayout(advanced: AdvancedModePreferences) {
+        val root = rootFrame ?: return
+        val outer = dockedOuterRow ?: return
+        val card = keyboardCardWrapper ?: return
+        val gutter = oneHandedGutter ?: return
+        val handle = floatingHandleBar ?: return
+
+        val metrics = resources.displayMetrics
+        val screenWidth = metrics.widthPixels.coerceAtLeast(1)
+        val density = metrics.density
+        val formFactor = advanced.formFactor
+
+        outer.removeAllViews()
+        if (card.parent === root) {
+            root.removeView(card)
+        }
+        if (outer.parent !== root) {
+            root.addView(
+                outer,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        when (formFactor) {
+            LayoutFormFactor.FLOATING -> {
+                val floatAreaHeight = (metrics.heightPixels * 0.56f).toInt().coerceAtLeast((300f * density).toInt())
+                root.layoutParams = root.layoutParams?.apply {
+                    width = FrameLayout.LayoutParams.MATCH_PARENT
+                    height = floatAreaHeight
+                } ?: FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, floatAreaHeight)
+                gutter.visibility = View.GONE
+                outer.visibility = View.GONE
+                handle.visibility = View.VISIBLE
+
+                val floatWidth = (screenWidth * 0.84f).toInt().coerceAtMost((420f * density).toInt())
+                if (floatingMarginLeftPx < 0 || floatingMarginTopPx < 0 || lastAppliedFormFactor != LayoutFormFactor.FLOATING) {
+                    floatingMarginLeftPx = ((screenWidth - floatWidth) / 2).coerceAtLeast(0)
+                    floatingMarginTopPx = (floatAreaHeight * 0.18f).toInt().coerceAtLeast(0)
+                } else {
+                    floatingMarginLeftPx = floatingMarginLeftPx.coerceIn(0, (screenWidth - floatWidth).coerceAtLeast(0))
+                    floatingMarginTopPx = floatingMarginTopPx.coerceIn(0, (floatAreaHeight - (180f * density).toInt()).coerceAtLeast(0))
+                }
+                root.addView(
+                    card,
+                    FrameLayout.LayoutParams(floatWidth, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                        leftMargin = floatingMarginLeftPx
+                        topMargin = floatingMarginTopPx
+                    }
+                )
+            }
+
+            LayoutFormFactor.ONE_HANDED_LEFT,
+            LayoutFormFactor.ONE_HANDED_RIGHT -> {
+                root.layoutParams = root.layoutParams?.apply {
+                    width = FrameLayout.LayoutParams.MATCH_PARENT
+                    height = FrameLayout.LayoutParams.WRAP_CONTENT
+                } ?: FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+                outer.visibility = View.VISIBLE
+                handle.visibility = View.GONE
+                gutter.visibility = View.VISIBLE
+
+                val cardWidth = (screenWidth * advanced.oneHandedWidthFraction).toInt().coerceAtLeast(1)
+                val gutterWidth = (screenWidth - cardWidth).coerceAtLeast((44f * density).toInt())
+                val adjustedCardWidth = (screenWidth - gutterWidth).coerceAtLeast(1)
+                val cardLp = LinearLayout.LayoutParams(adjustedCardWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
+                val gutterLp = LinearLayout.LayoutParams(gutterWidth, LinearLayout.LayoutParams.MATCH_PARENT)
+                if (formFactor == LayoutFormFactor.ONE_HANDED_LEFT) {
+                    outer.addView(card, cardLp)
+                    outer.addView(gutter, gutterLp)
+                } else {
+                    outer.addView(gutter, gutterLp)
+                    outer.addView(card, cardLp)
+                }
+            }
+
+            LayoutFormFactor.DOCKED,
+            LayoutFormFactor.SPLIT -> {
+                root.layoutParams = root.layoutParams?.apply {
+                    width = FrameLayout.LayoutParams.MATCH_PARENT
+                    height = FrameLayout.LayoutParams.WRAP_CONTENT
+                } ?: FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+                outer.visibility = View.VISIBLE
+                handle.visibility = View.GONE
+                gutter.visibility = View.GONE
+                outer.addView(
+                    card,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
+        }
+        lastAppliedFormFactor = formFactor
+        applyModeContainerTheme(deps.themeRepository.getThemeOrDefault(deps.settingsRepository.settings.value.activeThemeId).toTokens())
+        root.requestLayout()
+        window?.window?.decorView?.requestLayout()
     }
 
     private fun loadCachedBitmap(absolutePath: String?): Bitmap? {
@@ -1136,7 +1555,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             val chips = withContext(deps.dispatchers.default) {
                 val baseChips = engine.getSuggestions(composing, maxResults = 3)
                 val ai = deps.settingsRepository.settings.value.ai
-                if (ai.smartWordSuggestionsEnabled && baseChips.size < 3) {
+                val gamingMode = deps.settingsRepository.settings.value.advanced.gamingModeEnabled
+                if (!gamingMode && ai.smartWordSuggestionsEnabled && baseChips.size < 3) {
                     val extra = deps.predictionEngine.getCompletions(composing, state.activeLanguage, 3)
                         .map { SuggestionChip(text = it.text, sourceComposing = composing) }
                         .filter { cand -> baseChips.none { it.text == cand.text } }
@@ -1188,7 +1608,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             numberPadActive = state.keyboardMode == KeyboardMode.NUMBER_PAD,
             passwordField = state.isPasswordField,
             incognito = state.isIncognito,
-            voiceListening = isVoiceListening
+            voiceListening = isVoiceListening,
+            gamingModeActive = state.isGamingMode
         )
     }
 

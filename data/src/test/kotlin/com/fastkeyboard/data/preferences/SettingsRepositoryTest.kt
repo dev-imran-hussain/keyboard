@@ -1,7 +1,9 @@
 package com.fastkeyboard.data.preferences
 
+import com.fastkeyboard.core.model.AdvancedModePreferences
 import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.core.model.LanguagePreferences
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.TypingPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,5 +54,33 @@ class SettingsRepositoryTest {
         }
         assertEquals(listOf(LanguageId.ENGLISH), repo.settings.value.enabledLanguages)
         assertEquals(LanguageId.ENGLISH, repo.settings.value.activeLanguage)
+    }
+
+    @Test
+    fun `sanitizes advanced mode bounds and stores form factor and gaming mode`() {
+        val repo = InMemorySettingsRepository()
+        repo.update { current ->
+            current.copy(
+                advanced = AdvancedModePreferences(
+                    formFactor = LayoutFormFactor.SPLIT,
+                    oneHandedWidthFraction = 0.2f,
+                    splitGapDp = 999f,
+                    cursorGestureEnabled = true,
+                    cursorGestureSensitivity = 9.0f,
+                    gamingModeEnabled = true,
+                    gamingDisableSound = true,
+                    gamingDisableHaptics = false
+                )
+            )
+        }
+
+        val adv = repo.settings.value.advanced
+        assertEquals(LayoutFormFactor.SPLIT, adv.formFactor)
+        assertEquals(0.72f, adv.oneHandedWidthFraction, 0.001f)
+        assertEquals(140f, adv.splitGapDp, 0.001f)
+        assertEquals(2.0f, adv.cursorGestureSensitivity, 0.001f)
+        assertTrue(adv.gamingModeEnabled)
+        assertTrue(adv.gamingDisableSound)
+        assertFalse(adv.gamingDisableHaptics)
     }
 }
