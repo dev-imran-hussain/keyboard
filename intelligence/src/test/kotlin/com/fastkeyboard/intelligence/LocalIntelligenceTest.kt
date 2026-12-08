@@ -61,4 +61,21 @@ class LocalIntelligenceTest {
         assertTrue(spellChecker.getCorrections("v2", LanguageId.ENGLISH).isEmpty())
         assertTrue(spellChecker.getCorrections("a@b.com", LanguageId.ENGLISH).isEmpty())
     }
+
+    @Test
+    fun `offline prediction and spell-check sustain fast-path latency budget`() = runTest {
+        // Warm up lexicons
+        predictionEngine.getCompletions("morn", LanguageId.ENGLISH, 3)
+        spellChecker.getCorrections("teh", LanguageId.ENGLISH)
+
+        val startNs = System.nanoTime()
+        repeat(200) {
+            predictionEngine.getCompletions("hel", LanguageId.ENGLISH, 3)
+            predictionEngine.predictNextWords(listOf("good"), LanguageId.ENGLISH, 3)
+            spellChecker.getCorrections("keybord", LanguageId.ENGLISH)
+        }
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+        val avgPerBatchMs = elapsedMs / 200.0
+        assertTrue("Average offline intelligence batch took ${avgPerBatchMs}ms (expected < 10ms)", avgPerBatchMs < 10.0)
+    }
 }

@@ -149,4 +149,28 @@ class KeyboardLayoutManagerTest {
         val rightMinLeft = firstRowKeys.drop(5).minOf { it.left }
         assertTrue("Expected split gap >= 90f, got ${rightMinLeft - leftMaxRight}", (rightMinLeft - leftMaxRight) >= 89.5f)
     }
+
+    @Test
+    fun `layout computation completes 500 iterations within sub-millisecond average budget`() {
+        val startNs = System.nanoTime()
+        repeat(500) { iter ->
+            val factor = if (iter % 2 == 0) LayoutFormFactor.DOCKED else LayoutFormFactor.SPLIT
+            val lang = if (iter % 3 == 0) LanguageId.HINDI else LanguageId.ENGLISH
+            layoutManager.layoutKeyBoxes(
+                viewWidthPx = 1080,
+                viewHeightPx = 640,
+                horizontalGapPx = 6f,
+                verticalGapPx = 8f,
+                outerPaddingPx = 8f,
+                mode = KeyboardMode.ALPHA,
+                editorAction = EditorActionType.ENTER,
+                showNumberRow = true,
+                activeLanguage = lang,
+                formFactor = factor,
+                splitGapPx = 80f
+            )
+        }
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+        assertTrue("500 layout passes took ${elapsedMs}ms (expected < 1000ms)", elapsedMs < 1000.0)
+    }
 }

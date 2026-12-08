@@ -161,6 +161,10 @@ class KeyboardView(
         stopRgbAnimator()
     }
 
+    fun releaseRenderCaches() {
+        renderer.releaseCaches()
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         updateRgbAnimationState()
@@ -169,6 +173,7 @@ class KeyboardView(
     override fun onDetachedFromWindow() {
         stopRgbAnimator()
         popupController.dismiss()
+        renderer.releaseCaches()
         super.onDetachedFromWindow()
     }
 

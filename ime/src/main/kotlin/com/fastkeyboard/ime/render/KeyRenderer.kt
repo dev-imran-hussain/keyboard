@@ -11,8 +11,11 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
 import com.fastkeyboard.core.model.KeyType
+import com.fastkeyboard.core.model.KeyboardMode
 import com.fastkeyboard.core.model.KeyboardState
 import com.fastkeyboard.core.model.KeyboardThemeTokens
+import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LayoutFormFactor
 import com.fastkeyboard.core.model.ShiftState
 import com.fastkeyboard.core.model.ThemeType
 import com.fastkeyboard.ime.layout.PositionedKey
@@ -73,6 +76,16 @@ class KeyRenderer(
     private var surfaceHeight: Int = 0
     private var rgbHue: Float = -1f
 
+    private var staticCacheBitmap: Bitmap? = null
+    private var staticCacheCanvas: Canvas? = null
+    private var staticCacheDirty: Boolean = true
+    private var cachedRowsRef: List<List<PositionedKey>>? = null
+    private var cachedShiftState: ShiftState? = null
+    private var cachedKeyboardMode: KeyboardMode? = null
+    private var cachedLanguage: LanguageId? = null
+    private var cachedIncognito: Boolean = false
+    private var cachedFormFactor: LayoutFormFactor? = null
+
     init {
         applyTheme(theme, backgroundBitmap = null, customTypeface = null)
     }
@@ -108,6 +121,7 @@ class KeyRenderer(
         if (!newTheme.isRgbAnimated) {
             rgbHue = -1f
         }
+        staticCacheDirty = true
         rebuildGradientIfNeeded()
     }
 
@@ -116,7 +130,18 @@ class KeyRenderer(
         surfaceWidth = width
         surfaceHeight = height
         dstBitmapRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        staticCacheDirty = true
         rebuildGradientIfNeeded()
+    }
+
+    fun releaseCaches() {
+        staticCacheCanvas = null
+        val old = staticCacheBitmap
+        staticCacheBitmap = null
+        if (old != null && !old.isRecycled) {
+            old.recycle()
+        }
+        staticCacheDirty = true
     }
 
     fun updateRgbHue(hue: Float) {
@@ -136,6 +161,7 @@ class KeyRenderer(
         labelPaint.textSize = 20f * density * clamped
         functionalLabelPaint.textSize = 14f * density * clamped
         hintPaint.textSize = 9.5f * density * clamped
+        staticCacheDirty = true
     }
 
     fun draw(
@@ -144,66 +170,177 @@ class KeyRenderer(
         state: KeyboardState,
         pressedKeyIds: Set<String>
     ) {
-        drawBackground(canvas)
-
         val charBaselineOffset = -(labelPaint.ascent() + labelPaint.descent()) / 2f
         val funcBaselineOffset = -(functionalLabelPaint.ascent() + functionalLabelPaint.descent()) / 2f
 
+        val canUseStaticLayer = surfaceWidth > 0 &&
+            surfaceHeight > 0 &&
+            !(theme.isRgbAnimated && rgbHue >= 0f)
+
+        if (!canUseStaticLayer) {
+            drawBackground(canvas)
+            drawRows(canvas, rows, state, pressedKeyIds, charBaselineOffset, funcBaselineOffset)
+            return
+        }
+
+        val cacheValid = !staticCacheDirty &&
+            staticCacheBitmap != null &&
+            staticCacheBitmap?.isRecycled == false &&
+            staticCacheBitmap?.width == surfaceWidth &&
+            staticCacheBitmap?.height == surfaceHeight &&
+            cachedRowsRef === rows &&
+            cachedShiftState == state.shiftState &&
+            cachedKeyboardMode == state.keyboardMode &&
+            cachedLanguage == state.activeLanguage &&
+            cachedIncognito == state.isIncognito &&
+            cachedFormFactor == state.formFactor
+
+        if (!cacheValid) {
+            rebuildStaticLayer(rows, state, charBaselineOffset, funcBaselineOffset)
+        }
+
+        val layerBmp = staticCacheBitmap
+        if (layerBmp != null && !layerBmp.isRecycled) {
+            canvas.drawBitmap(layerBmp, 0f, 0f, null)
+            // Draw only dynamic key overlays (pressed keys or active Spacebar cursor mode)
+            for (r in rows.indices) {
+                val row = rows[r]
+                for (k in row.indices) {
+                    val key = row[k]
+                    val isPressed = pressedKeyIds.contains(key.spec.id)
+                    val isCursorHighlight = key.spec.type == KeyType.SPACE && state.isCursorGestureActive
+                    if (isPressed || isCursorHighlight) {
+                        drawSingleKey(canvas, key, state, isPressed, charBaselineOffset, funcBaselineOffset)
+                    }
+                }
+            }
+        } else {
+            drawBackground(canvas)
+            drawRows(canvas, rows, state, pressedKeyIds, charBaselineOffset, funcBaselineOffset)
+        }
+    }
+
+    private fun rebuildStaticLayer(
+        rows: List<List<PositionedKey>>,
+        state: KeyboardState,
+        charBaselineOffset: Float,
+        funcBaselineOffset: Float
+    ) {
+        val existing = staticCacheBitmap
+        val targetBitmap = if (
+            existing != null &&
+            !existing.isRecycled &&
+            existing.width == surfaceWidth &&
+            existing.height == surfaceHeight
+        ) {
+            existing.eraseColor(Color.TRANSPARENT)
+            existing
+        } else {
+            if (existing != null && !existing.isRecycled) {
+                existing.recycle()
+            }
+            Bitmap.createBitmap(surfaceWidth, surfaceHeight, Bitmap.Config.ARGB_8888)
+        }
+        val cacheCanvas = staticCacheCanvas?.apply { setBitmap(targetBitmap) } ?: Canvas(targetBitmap)
+        staticCacheBitmap = targetBitmap
+        staticCacheCanvas = cacheCanvas
+
+        drawBackground(cacheCanvas)
+        drawRows(cacheCanvas, rows, state, emptySet(), charBaselineOffset, funcBaselineOffset, suppressCursorHighlight = true)
+
+        cachedRowsRef = rows
+        cachedShiftState = state.shiftState
+        cachedKeyboardMode = state.keyboardMode
+        cachedLanguage = state.activeLanguage
+        cachedIncognito = state.isIncognito
+        cachedFormFactor = state.formFactor
+        staticCacheDirty = false
+    }
+
+    private fun drawRows(
+        canvas: Canvas,
+        rows: List<List<PositionedKey>>,
+        state: KeyboardState,
+        pressedKeyIds: Set<String>,
+        charBaselineOffset: Float,
+        funcBaselineOffset: Float,
+        suppressCursorHighlight: Boolean = false
+    ) {
         for (r in rows.indices) {
             val row = rows[r]
             for (k in row.indices) {
                 val key = row[k]
-                val spec = key.spec
-                val rect = key.rect
-                val isPressed = pressedKeyIds.contains(spec.id)
-
-                val bgPaint = when {
-                    spec.type == KeyType.SPACE && state.isCursorGestureActive -> accentKeyBgPaint
-                    isPressed -> pressedKeyBgPaint
-                    spec.type == KeyType.ENTER -> accentKeyBgPaint
-                    spec.type == KeyType.SHIFT && state.shiftState == ShiftState.CAPS_LOCK -> accentKeyBgPaint
-                    spec.isFunctional -> functionalKeyBgPaint
-                    else -> keyBgPaint
-                }
-
-                canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, bgPaint)
-
-                if (theme.showKeyBorders || (theme.isRgbAnimated && rgbHue >= 0f)) {
-                    canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, borderPaint)
-                }
-
-                if (spec.type == KeyType.SHIFT && state.shiftState == ShiftState.SHIFTED_ONCE) {
-                    val indicatorWidth = rect.width() * 0.32f
-                    val indicatorY = rect.bottom - 5f * density
-                    canvas.drawLine(
-                        rect.centerX() - indicatorWidth / 2f,
-                        indicatorY,
-                        rect.centerX() + indicatorWidth / 2f,
-                        indicatorY,
-                        shiftIndicatorPaint
-                    )
-                }
-
-                val hint = spec.hintLabel
-                if (hint != null) {
-                    canvas.drawText(
-                        hint,
-                        rect.right - 4.5f * density,
-                        rect.top + 11f * density,
-                        hintPaint
-                    )
-                }
-
-                val label = resolveLabel(key, state)
-                val useFuncPaint = spec.isFunctional || spec.type == KeyType.SPACE || label.length > 2
-                val textPaint = if (useFuncPaint) functionalLabelPaint else labelPaint
-                val baselineOffset = if (useFuncPaint) funcBaselineOffset else charBaselineOffset
-
-                val centerX = rect.centerX()
-                val centerY = rect.centerY() + baselineOffset
-                canvas.drawText(label, centerX, centerY, textPaint)
+                val isPressed = pressedKeyIds.contains(key.spec.id)
+                drawSingleKey(
+                    canvas = canvas,
+                    key = key,
+                    state = state,
+                    isPressed = isPressed,
+                    charBaselineOffset = charBaselineOffset,
+                    funcBaselineOffset = funcBaselineOffset,
+                    suppressCursorHighlight = suppressCursorHighlight
+                )
             }
         }
+    }
+
+    private fun drawSingleKey(
+        canvas: Canvas,
+        key: PositionedKey,
+        state: KeyboardState,
+        isPressed: Boolean,
+        charBaselineOffset: Float,
+        funcBaselineOffset: Float,
+        suppressCursorHighlight: Boolean = false
+    ) {
+        val spec = key.spec
+        val rect = key.rect
+
+        val bgPaint = when {
+            !suppressCursorHighlight && spec.type == KeyType.SPACE && state.isCursorGestureActive -> accentKeyBgPaint
+            isPressed -> pressedKeyBgPaint
+            spec.type == KeyType.ENTER -> accentKeyBgPaint
+            spec.type == KeyType.SHIFT && state.shiftState == ShiftState.CAPS_LOCK -> accentKeyBgPaint
+            spec.isFunctional -> functionalKeyBgPaint
+            else -> keyBgPaint
+        }
+
+        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, bgPaint)
+
+        if (theme.showKeyBorders || (theme.isRgbAnimated && rgbHue >= 0f)) {
+            canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+        }
+
+        if (spec.type == KeyType.SHIFT && state.shiftState == ShiftState.SHIFTED_ONCE) {
+            val indicatorWidth = rect.width() * 0.32f
+            val indicatorY = rect.bottom - 5f * density
+            canvas.drawLine(
+                rect.centerX() - indicatorWidth / 2f,
+                indicatorY,
+                rect.centerX() + indicatorWidth / 2f,
+                indicatorY,
+                shiftIndicatorPaint
+            )
+        }
+
+        val hint = spec.hintLabel
+        if (hint != null) {
+            canvas.drawText(
+                hint,
+                rect.right - 4.5f * density,
+                rect.top + 11f * density,
+                hintPaint
+            )
+        }
+
+        val label = resolveLabel(key, state, suppressCursorHighlight)
+        val useFuncPaint = spec.isFunctional || spec.type == KeyType.SPACE || label.length > 2
+        val textPaint = if (useFuncPaint) functionalLabelPaint else labelPaint
+        val baselineOffset = if (useFuncPaint) funcBaselineOffset else charBaselineOffset
+
+        val centerX = rect.centerX()
+        val centerY = rect.centerY() + baselineOffset
+        canvas.drawText(label, centerX, centerY, textPaint)
     }
 
     private fun drawBackground(canvas: Canvas) {
@@ -262,7 +399,11 @@ class KeyRenderer(
         return luma < 128.0
     }
 
-    private fun resolveLabel(key: PositionedKey, state: KeyboardState): String {
+    private fun resolveLabel(
+        key: PositionedKey,
+        state: KeyboardState,
+        suppressCursorHighlight: Boolean = false
+    ): String {
         val spec = key.spec
         return when (spec.type) {
             KeyType.SHIFT -> when (state.shiftState) {
@@ -272,7 +413,7 @@ class KeyRenderer(
             }
             KeyType.LANGUAGE_SWITCH -> state.activeLanguage.displayLabel
             KeyType.SPACE -> when {
-                state.isCursorGestureActive -> "◀ Cursor ▶"
+                !suppressCursorHighlight && state.isCursorGestureActive -> "◀ Cursor ▶"
                 state.isIncognito -> "Incognito"
                 state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINDI -> "हिन्दी"
                 state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINGLISH -> "Hinglish"

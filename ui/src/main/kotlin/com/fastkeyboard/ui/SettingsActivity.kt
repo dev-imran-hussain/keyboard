@@ -128,7 +128,8 @@ private enum class SettingsTab(val label: String) {
 
 private enum class MoreSettingsSubTab(val label: String) {
     LANGUAGES("Languages"),
-    PROFILES("Profiles & Typing")
+    PROFILES("Profiles & Modes"),
+    PRIVACY("Privacy")
 }
 
 /**
@@ -240,7 +241,7 @@ private fun FastKeyboardSettingsApp(
                         SettingsTab.THEMES -> "Theme Gallery"
                         SettingsTab.TOOLS -> "Productivity Tools"
                         SettingsTab.AI -> "Offline Intelligence"
-                        SettingsTab.SETTINGS -> "Languages & Profiles"
+                        SettingsTab.SETTINGS -> "Settings, Profiles & Privacy"
                     }
                     Text(title)
                 }
@@ -319,6 +320,7 @@ private fun FastKeyboardSettingsApp(
                 SettingsTab.SETTINGS -> LanguagesAndProfilesContainer(
                     settingsRepository = deps.settingsRepository,
                     profileRepository = deps.profileRepository,
+                    clipboardRepository = deps.clipboardRepository,
                     onShowMessage = showMessage
                 )
             }
@@ -330,6 +332,7 @@ private fun FastKeyboardSettingsApp(
 private fun LanguagesAndProfilesContainer(
     settingsRepository: SettingsRepository,
     profileRepository: ProfileRepository,
+    clipboardRepository: ClipboardRepository,
     onShowMessage: (String) -> Unit
 ) {
     var subTab by remember { mutableStateOf(MoreSettingsSubTab.LANGUAGES) }
@@ -354,6 +357,11 @@ private fun LanguagesAndProfilesContainer(
             MoreSettingsSubTab.PROFILES -> ProfilesAndTypingScreen(
                 settingsRepository = settingsRepository,
                 profileRepository = profileRepository,
+                onShowMessage = onShowMessage
+            )
+            MoreSettingsSubTab.PRIVACY -> PrivacySettingsScreen(
+                settingsRepository = settingsRepository,
+                clipboardRepository = clipboardRepository,
                 onShowMessage = onShowMessage
             )
         }

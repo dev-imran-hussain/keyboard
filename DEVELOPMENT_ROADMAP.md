@@ -58,8 +58,9 @@
 - **Status:** Implemented across `:core`, `:data`, `:ime`, and `:ui`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `45` distinct unit test cases passing). Real-device floating window `onComputeInsets` pass-through & interactive gesture checks remain pending device/emulator attachment.
 - **Exit Gate:** All 4 form factors transition cleanly and restore to Docked mode without breaking host app resizing or touch targets.
 
-### Phase 9 — Security Hardening & Performance Optimization
-- **Scope:** Full privacy audit (backup exclusions, log stripping, Direct Boot safety), Incognito mode end-to-end verification, `MemoryInfo`/`onTrimMemory` stress test, Canvas `RenderNode`/layer caching, Macrobenchmark & Microbenchmark suite (`:benchmark`), JankStats profiling on low/mid/high-end devices.
+### Phase 9 — Security Hardening & Performance Optimization — **BUILD, R8 RELEASE & UNIT TESTS VERIFIED**
+- **Scope:** Full privacy audit (backup exclusions, log stripping, Direct Boot safety), Incognito mode end-to-end verification, `DataRetentionManager`, debug `StrictMode`, `onTrimMemory`/static Canvas offscreen layer caching, JVM latency & retention stress tests, ProGuard/R8 release verification.
+- **Status:** Implemented across `:privacy`, `:data`, `:ime`, `:ui`, and `:app`; `.\gradlew.bat assembleDebug :app:assembleRelease test` verified (`app-debug.apk`, R8-minified `app-release-unsigned.apk`, `mapping.txt`, and `49` distinct unit test cases passing). On-device Macrobenchmark/JankStats profiling and physical device StrictMode/memory stress remain pending device/emulator attachment.
 - **Exit Gate:** Benchmark targets measured and documented; zero critical memory leaks or main-thread I/O violations in StrictMode.
 
 ### Phase 10 — Final QA & Release Candidate

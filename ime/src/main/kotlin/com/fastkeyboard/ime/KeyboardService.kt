@@ -384,6 +384,13 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 if (stateMachine.state.value.activeLanguage != settings.activeLanguage) {
                     stateMachine.setLanguage(settings.activeLanguage)
                 }
+                val unlocked = isUserUnlockedSafe()
+                deps.privacyController.setIncognito(if (unlocked) settings.incognitoMode else true)
+                val policy = deps.privacyController.activePolicy.value
+                val effectiveIncognito = policy.isIncognitoEnabled || policy.noPersonalizedLearning
+                if (stateMachine.state.value.isIncognito != effectiveIncognito) {
+                    stateMachine.setIncognito(effectiveIncognito)
+                }
                 applyThemeAsync(theme, settings.rgbAnimationsEnabled && !settings.advanced.gamingModeEnabled)
                 panelHost?.updateSnippetsAndContacts(
                     newSnippets = deps.snippetRepository.snippets.value,
@@ -502,6 +509,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         aiAssistantJob?.cancel()
         clearComposingState()
         keyboardView?.resetTouches()
+        keyboardView?.releaseRenderCaches()
         stateMachine.onFinishSession()
         activeEngine().resetComposition()
         serviceScope?.launch {
@@ -517,6 +525,9 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            keyboardView?.releaseRenderCaches()
+        }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             releaseCachedBitmap()
             serviceScope?.launch {
@@ -1775,14 +1786,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
     private fun applyEditorPolicy(info: EditorInfo?) {
         val snapshot = SensitiveFieldDetector.toEditorSnapshot(info)
-        val policy = deps.privacyController.evaluateEditor(snapshot)
         val isUnlocked = isUserUnlockedSafe()
         val settings = deps.settingsRepository.settings.value
-        val incognito = if (isUnlocked) {
-            settings.incognitoMode || policy.isIncognitoEnabled
-        } else {
-            true
-        }
+        deps.privacyController.setIncognito(if (isUnlocked) settings.incognitoMode else true)
+        val policy = deps.privacyController.evaluateEditor(snapshot)
+        val incognito = policy.isIncognitoEnabled || policy.noPersonalizedLearning
         val persistedLanguage = if (isUnlocked) settings.activeLanguage else LanguageId.ENGLISH
         if (stateMachine.state.value.activeLanguage != persistedLanguage) {
             stateMachine.setLanguage(persistedLanguage)

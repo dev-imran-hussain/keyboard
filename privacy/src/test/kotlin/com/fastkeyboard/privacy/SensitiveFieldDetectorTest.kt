@@ -56,4 +56,22 @@ class SensitiveFieldDetectorTest {
         assertFalse(policy.allowClipboardCapture)
         assertFalse(policy.allowHeavyAi)
     }
+
+    @Test
+    fun `global incognito survives editor transitions and forces offline mode`() {
+        val controller = DefaultPrivacyController()
+        controller.setIncognito(true)
+
+        val nextFieldPolicy = controller.evaluateEditor(EditorSnapshot(inputType = InputType.TYPE_CLASS_TEXT))
+        assertTrue(nextFieldPolicy.isIncognitoEnabled)
+        assertTrue(nextFieldPolicy.isOfflineModeForced)
+        assertFalse(nextFieldPolicy.allowClipboardCapture)
+        assertFalse(nextFieldPolicy.allowLearningAndHistory)
+        assertFalse(nextFieldPolicy.allowHeavyAi)
+
+        controller.setIncognito(false)
+        val restoredPolicy = controller.activePolicy.value
+        assertFalse(restoredPolicy.isIncognitoEnabled)
+        assertTrue(restoredPolicy.allowClipboardCapture)
+    }
 }

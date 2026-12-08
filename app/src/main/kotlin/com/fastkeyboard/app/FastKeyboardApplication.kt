@@ -1,12 +1,15 @@
 package com.fastkeyboard.app
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.os.StrictMode
 import com.fastkeyboard.core.model.LanguageId
 import com.fastkeyboard.data.clipboard.RoomClipboardRepository
 import com.fastkeyboard.data.coroutines.DefaultDispatcherProvider
 import com.fastkeyboard.data.database.AppDatabase
 import com.fastkeyboard.data.models.RoomModelRepository
 import com.fastkeyboard.data.preferences.DataStoreSettingsRepository
+import com.fastkeyboard.data.privacy.DataRetentionManager
 import com.fastkeyboard.data.productivity.RoomProductivityBundle
 import com.fastkeyboard.data.profiles.RoomProfileRepository
 import com.fastkeyboard.data.themes.RoomThemeRepository
@@ -24,6 +27,10 @@ import com.fastkeyboard.language.LanguagePackRegistry
 import com.fastkeyboard.privacy.DefaultPrivacyController
 import com.fastkeyboard.ui.SettingsDependencies
 import com.fastkeyboard.ui.SettingsDependenciesProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Application composition root wiring shared module singletons lazily without
@@ -83,8 +90,33 @@ class FastKeyboardApplication : Application(), ImeDependenciesProvider, Settings
     private val translationEngine by lazy { MlKitTranslationEngine() }
     private val voiceRecognitionEngine by lazy { AndroidVoiceRecognitionEngine(this, dispatchers) }
     private val privacyController by lazy { DefaultPrivacyController() }
+    private val dataRetentionManager by lazy { DataRetentionManager(clipboardRepository, dispatchers) }
+    private val appScope by lazy { CoroutineScope(SupervisorJob() + dispatchers.io) }
+    private val retentionEnforcedOnce = AtomicBoolean(false)
     private val languageEngines by lazy {
         LanguageId.entries.associateWith { LanguagePackRegistry.createEngine(it) }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (isDebuggable) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectNetwork()
+                    .detectCustomSlowCalls()
+                    .penaltyLog()
+                    .build()
+            )
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectActivityLeaks()
+                    .detectLeakedClosableObjects()
+                    .detectLeakedSqlLiteObjects()
+                    .penaltyLog()
+                    .build()
+            )
+        }
     }
 
     override fun provideImeDependencies(): ImeDependencies {
@@ -113,6 +145,11 @@ class FastKeyboardApplication : Application(), ImeDependenciesProvider, Settings
                 profileRepository.ensureHydrated()
                 productivityBundle.ensureHydrated()
                 modelRepository.ensureHydrated()
+                if (retentionEnforcedOnce.compareAndSet(false, true)) {
+                    appScope.launch {
+                        dataRetentionManager.enforceRetentionPolicies()
+                    }
+                }
             },
             languageEngines = languageEngines
         )

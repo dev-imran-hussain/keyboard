@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.0-phase9] — 2026-12-08
+### Added & Hardened
+- **Phase 9 — Security Hardening & Performance Optimization:**
+  - Fixed end-to-end Incognito synchronization between `SettingsRepository.incognitoMode`, `DefaultPrivacyController`, `KeyboardStateMachine`, `ClipboardMonitor`, `EmojiUsageRepository`, and AI Assistant in `KeyboardService`.
+  - Added `DataRetentionManager` in `:data` (`enforceRetentionPolicies`, `clearUnpinnedClipboardHistory`, `wipeAllClipboardHistory`) and wired one-time background retention cleanup on user unlock in `FastKeyboardApplication`.
+  - Enabled debug-only `StrictMode` network, slow-call, and leak detection in `FastKeyboardApplication` (`ApplicationInfo.FLAG_DEBUGGABLE`).
+  - Hardened `app/proguard-rules.pro` with explicit keep rules (`KeyboardService`, `SettingsActivity`, `PermissionProxyActivity`, `FastKeyboardApplication`, WorkManager, Room, LiteRT, ML Kit) alongside `android.util.Log.v/d/i` stripping.
+  - Optimized Canvas rendering in `KeyRenderer` with offscreen static layer bitmap caching (eliminating full-grid redraws on key press/release while dynamically overlaying pressed/cursor-active keys) and `releaseCaches()` wired into `KeyboardView.onDetachedFromWindow()` and `KeyboardService.onFinishInputView`/`onTrimMemory(TRIM_MEMORY_UI_HIDDEN)`.
+  - Added `PrivacySettingsScreen` (`More -> Privacy`) exposing Global Incognito Mode toggle, Clipboard Capture toggle, Prune Expired / Clear Unpinned / Wipe All Clipboard actions, and documented security guarantees.
+  - Added Phase 9 privacy, retention, and latency unit tests (`SensitiveFieldDetectorTest`, `DataRetentionManagerTest`, `KeyboardLayoutManagerTest`, `LocalIntelligenceTest`); verified `.\gradlew.bat assembleDebug :app:assembleRelease test` (`49` distinct unit test cases passing, R8 release minification & resource shrinking succeeded).
+
 ## [0.8.0-phase8] — 2026-12-08
 ### Added
 - **Phase 8 — Advanced Keyboard Modes:**
