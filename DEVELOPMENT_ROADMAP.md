@@ -63,6 +63,7 @@
 - **Status:** Implemented across `:privacy`, `:data`, `:ime`, `:ui`, and `:app`; `.\gradlew.bat assembleDebug :app:assembleRelease test` verified (`app-debug.apk`, R8-minified `app-release-unsigned.apk`, `mapping.txt`, and `49` distinct unit test cases passing). On-device Macrobenchmark/JankStats profiling and physical device StrictMode/memory stress remain pending device/emulator attachment.
 - **Exit Gate:** Benchmark targets measured and documented; zero critical memory leaks or main-thread I/O violations in StrictMode.
 
-### Phase 10 — Final QA & Release Candidate
-- **Scope:** Full unit + instrumented + Compose UI + real-device app matrix (WhatsApp, Chrome, Notes, Password fields, Offline mode), release signing configuration, R8 mapping verification, version bump, updated `CHANGELOG.md` and `KNOWN_LIMITATIONS.md`.
+### Phase 10 — Final QA & Release Candidate — **BUILD, LINT, R8 & UNIT TESTS VERIFIED (v1.0.0-rc1)**
+- **Scope:** Full unit + lint + security/scope audit + R8 release mapping verification, optional release signing configuration (`keystore.properties` / env vars), `versionCode = 10` / `versionName = "1.0.0-rc1"`, updated `README.md`, `CHANGELOG.md`, and `KNOWN_LIMITATIONS.md`.
+- **Status:** Verified `.\gradlew.bat assembleDebug :app:assembleRelease test :app:lintDebug --console=plain` (`app-debug.apk`, R8-minified `app-release-unsigned.apk`, `mapping.txt`, `lintDebug` `0` errors, `49` unit test cases passing across `14` suites; all 3 exported Room schemas `1.json`–`3.json` present). Real-device app matrix (WhatsApp, Chrome, Notes, password fields), instrumented/Macrobenchmark suites, and physical-device offline mode remain pending device/emulator attachment.
 - **Exit Gate:** Signed release APK verified end-to-end against every item in Section 19 (Definition of Done).

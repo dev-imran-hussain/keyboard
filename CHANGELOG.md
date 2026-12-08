@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-rc1] — 2026-12-08
+### Added & Verified (Phase 10 — Final QA & Release Candidate)
+- **Versioning & Release Signing:** Bumped application version to `versionCode = 10` (`versionName = "1.0.0-rc1"`) in `app/build.gradle.kts` with optional release keystore support via `keystore.properties` or `FASTKEYBOARD_KEYSTORE_*` environment variables (and ignored `keystore.properties` in `.gitignore`).
+- **Final Source & Lint Audit:** Verified zero references to excluded features (swipe typing, personal dictionary, custom key layout editor), zero forbidden permissions (`AccessibilityService`, `READ_CONTACTS`, `SYSTEM_ALERT_WINDOW`), and zero direct `android.util.Log` calls in Kotlin sources; annotated `KeyboardService.onTrimMemory` for API 26–35 compatibility.
+- **Release Candidate Verification:** Verified `.\gradlew.bat assembleDebug :app:assembleRelease test :app:lintDebug --console=plain` (`app-debug.apk`, R8-minified & shrunk `app-release-unsigned.apk`, `mapping.txt`, `lintDebug` with `0` errors / `40` warnings, and `49` distinct unit test cases passing across `14` test suites).
+- **Documentation Sync:** Updated `README.md`, `KNOWN_LIMITATIONS.md`, `DEVELOPMENT_ROADMAP.md`, and `CHANGELOG.md` for Release Candidate 1.
+
 ## [0.9.0-phase9] — 2026-12-08
 ### Added & Hardened
 - **Phase 9 — Security Hardening & Performance Optimization:**

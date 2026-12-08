@@ -33,8 +33,9 @@ This document transparently tracks Android OS restrictions, hardware/model const
 
 ---
 
-## 3. Current Build Environment Notes (Verified 2026-12-07)
+## 3. Current Build & QA Environment Notes (Verified 2026-12-08, v1.0.0-rc1)
 
 - **Android Studio & JDK:** Android Studio `2026.2.3.6` is installed at `C:\Program Files\Android\Android Studio` with bundled JBR `25.0.4.1`. Because Gradle `8.10.2` officially supports up to Java 23, `JAVA_HOME` is configured to `C:\Users\emuhu\.jdks\jbr-21.0.11` (OpenJDK `21.0.11`), and `:core`/`:language` target JVM 17 bytecode via `sourceCompatibility`/`jvmTarget` rather than requiring a standalone JDK 17 toolchain.
-- **SDK CLI (`sdkmanager.bat`):** On this Windows host, `cmdline-tools\latest\bin\sdkmanager.bat` delegates to `android.exe`, which failed with Windows Application Control error `os error 4551` (`LoadLibraryExW failed`) when unpacking its embedded CLI. Android Gradle Plugin (`8.7.3`) successfully installed `platforms;android-35` and `build-tools;34.0.0` directly during `assembleDebug`.
-- **Device Testing:** `adb devices` currently shows no attached physical device or running emulator; real-device IME activation and third-party app typing tests remain to be run once a device/emulator is connected.
+- **SDK CLI (`sdkmanager.bat`):** On this Windows host, `cmdline-tools\latest\bin\sdkmanager.bat` delegates to `android.exe`, which failed with Windows Application Control error `os error 4551` (`LoadLibraryExW failed`) when unpacking its embedded CLI. Android Gradle Plugin (`8.7.3`) successfully installed `platforms;android-35` and `build-tools;34.0.0` directly during builds.
+- **Release Signing:** `app/build.gradle.kts` produces `app-release-unsigned.apk` with R8 minification & resource shrinking by default unless `keystore.properties` or `FASTKEYBOARD_KEYSTORE_*` environment variables are supplied for Play Store / production release signing.
+- **Device & On-Device Benchmark Testing:** `adb devices` shows no attached physical device or running emulator in this environment. Real-device IME registration, WhatsApp/Chrome/Notes/password-field app-matrix verification, SAF background/GIF/model pickers, ML Kit language pack downloads, and AndroidX Macrobenchmark / JankStats profiling remain pending physical device/emulator attachment.

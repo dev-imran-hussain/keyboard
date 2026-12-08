@@ -1,6 +1,17 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+}
+
+val releaseKeystoreFilePath: String? = run {
+    val propsFile = rootProject.file("keystore.properties")
+    val props = Properties()
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { props.load(it) }
+    }
+    props.getProperty("storeFile") ?: System.getenv("FASTKEYBOARD_KEYSTORE_PATH")
 }
 
 android {
@@ -11,16 +22,36 @@ android {
         applicationId = "com.fastkeyboard.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionCode = 10
+        versionName = "1.0.0-rc1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (!releaseKeystoreFilePath.isNullOrBlank()) {
+            val propsFile = rootProject.file("keystore.properties")
+            val props = Properties()
+            if (propsFile.exists()) {
+                propsFile.inputStream().use { props.load(it) }
+            }
+            val keystoreFile = file(releaseKeystoreFilePath)
+            if (keystoreFile.exists()) {
+                create("release") {
+                    storeFile = keystoreFile
+                    storePassword = props.getProperty("storePassword") ?: System.getenv("FASTKEYBOARD_KEYSTORE_PASSWORD")
+                    keyAlias = props.getProperty("keyAlias") ?: System.getenv("FASTKEYBOARD_KEY_ALIAS")
+                    keyPassword = props.getProperty("keyPassword") ?: System.getenv("FASTKEYBOARD_KEY_PASSWORD")
+                }
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

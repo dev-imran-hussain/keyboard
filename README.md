@@ -2,7 +2,7 @@
 
 **FastKeyboard** is a privacy-first, offline-first, native Android Input Method Editor (IME) and companion configuration application built in Kotlin. It prioritizes deterministic sub-16ms key responsiveness, minimal memory footprint, battery efficiency, and reliable **English**, **Hindi (Devanagari)**, and **Hinglish** typing—with optional, user-controlled on-device AI capabilities.
 
-> **Project Status:** Pre-implementation Architecture & Design Phase (Phase 0 complete; awaiting architectural sign-off before Phase 1 coding begins).
+> **Project Status:** **Release Candidate 1 (`v1.0.0-rc1`)** — Phases 1–10 implemented, built (Debug + R8-minified Release), linted (`0` errors), and unit-tested (`49` unit test cases across `14` test suites); on-device app-matrix & benchmark QA pending device attachment.
 
 ---
 
@@ -36,16 +36,27 @@
 
 ```text
 FastKeyboard/
-├── app/            # Application entry, manual AppContainer DI, Manifest, FileProvider
-├── core/           # Shared domain models, KeyboardState, InputController contracts, dispatchers
-├── ime/            # KeyboardService, KeyboardView, KeyRenderer, TouchHandler, panels
+├── app/            # Application entry, lazy wiring, StrictMode (debug), Manifest, FileProvider, ProGuard/R8
+├── core/           # Shared domain models, KeyboardState, KeyboardStateMachine, InputController, dispatchers
+├── ime/            # KeyboardService, KeyboardView, KeyRenderer (static cache), TouchHandler, productivity/mode panels
 ├── language/       # LanguageEngine, English/Hindi/Hinglish engines, UnicodeComposer, Transliterator
-├── intelligence/   # PredictionEngine, SpellChecker, Grammar, Summarization, Translation, Voice, ModelManager
-├── data/           # Room database, DAOs, Migrations, DataStore, Repositories, private file storage
-├── privacy/        # PrivacyController, IncognitoManager, SensitiveFieldDetector, DataRetentionManager
-├── ui/             # Jetpack Compose settings screens, Theme Gallery, Clipboard/Model/Privacy UI
-└── benchmark/      # Macrobenchmark & Microbenchmark suites (Phase 9/10)
+├── intelligence/   # PredictionEngine, SpellChecker, Grammar, Summarization, Translation, Voice, LiteRT ModelManager
+├── data/           # Room DB (v3 + 1->2->3 migrations), DataStore, Repositories, DataRetentionManager, file storage
+├── privacy/        # PrivacyController, SensitiveFieldDetector, InputPrivacyPolicy
+└── ui/             # Jetpack Compose settings screens (Home, Themes, Tools, AI & Model Manager, Languages/Profiles/Privacy)
 ```
+
+---
+
+## Build & Verification (Windows)
+
+```powershell
+$env:ANDROID_HOME = "C:\Users\emuhu\AppData\Local\Android\Sdk"
+$env:JAVA_HOME = "C:\Users\emuhu\.jdks\jbr-21.0.11"
+.\gradlew.bat assembleDebug :app:assembleRelease test :app:lintDebug --console=plain
+```
+
+- **Optional Release Signing:** Place `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) at repo root or set `FASTKEYBOARD_KEYSTORE_*` environment variables before running `:app:assembleRelease`.
 
 ---
 
@@ -68,9 +79,7 @@ FastKeyboard/
 
 ---
 
-## Environment Prerequisites (Verified Current State)
+## Verified Environment & Remaining Hardware Step
 
-Before starting Phase 1 builds, the local development environment requires:
-- **JDK 17** (not currently detected on `PATH`)
-- **Android Studio / Android SDK** with API 35 platform & build-tools (`ANDROID_HOME` / `ANDROID_SDK_ROOT` not currently set on host)
-- **Android device or emulator** (API 26–35) for real IME registration, WhatsApp/Chrome/Notes typing tests, and profiling.
+- **Toolchain Verified (`2026-12-08`):** Windows + Android Studio `2026.2.3.6`, Gradle Wrapper `8.10.2`, `JAVA_HOME=jbr-21.0.11`, Android SDK `platforms;android-35` & `build-tools;34.0.0`.
+- **Pending Device Attach:** Physical Android device or emulator (`API 26–35`) via `adb` for on-device IME activation, WhatsApp/Chrome/Notes interactive QA, SAF media pickers, ML Kit live translation download, and on-device profiling.

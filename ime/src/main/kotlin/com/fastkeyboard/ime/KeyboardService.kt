@@ -523,6 +523,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         keyboardView?.requestLayout()
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
