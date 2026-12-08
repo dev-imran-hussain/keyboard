@@ -23,6 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import com.fastkeyboard.intelligence.AiResult
 import com.fastkeyboard.intelligence.UnavailabilityReason
 import com.fastkeyboard.intelligence.VoiceState
@@ -212,10 +213,12 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
         val dockBtn = TextView(this).apply {
             text = "Dock"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding((10f * density).toInt(), (4f * density).toInt(), (10f * density).toInt(), (4f * density).toInt())
+            minHeight = (40f * density).toInt()
+            minWidth = (56f * density).toInt()
+            setPadding((12f * density).toInt(), (8f * density).toInt(), (12f * density).toInt(), (8f * density).toInt())
             setOnClickListener { onSetFormFactor(LayoutFormFactor.DOCKED) }
         }
         val handleBar = LinearLayout(this).apply {
@@ -262,16 +265,22 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
         val expandBtn = TextView(this).apply {
             text = "⤢"
+            contentDescription = "Expand to full width"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER
-            setPadding((6f * density).toInt(), (12f * density).toInt(), (6f * density).toInt(), (12f * density).toInt())
+            minHeight = (48f * density).toInt()
+            minWidth = (48f * density).toInt()
+            setPadding((8f * density).toInt(), (12f * density).toInt(), (8f * density).toInt(), (12f * density).toInt())
             setOnClickListener { onSetFormFactor(LayoutFormFactor.DOCKED) }
         }
         val swapBtn = TextView(this).apply {
             text = "⇄"
+            contentDescription = "Swap one-handed side"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER
-            setPadding((6f * density).toInt(), (12f * density).toInt(), (6f * density).toInt(), (12f * density).toInt())
+            minHeight = (48f * density).toInt()
+            minWidth = (48f * density).toInt()
+            setPadding((8f * density).toInt(), (12f * density).toInt(), (8f * density).toInt(), (12f * density).toInt())
             setOnClickListener {
                 val cur = deps.settingsRepository.settings.value.advanced.formFactor
                 val next = if (cur == LayoutFormFactor.ONE_HANDED_LEFT) {
@@ -1410,24 +1419,43 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         keyboardCardWrapper?.background = if (isFloating) {
             GradientDrawable().apply {
                 setColor(tokens.backgroundColor)
-                cornerRadius = 14f * density
+                cornerRadius = 18f * density
                 setStroke((1.5f * density).toInt().coerceAtLeast(1), tokens.accentColor)
             }
         } else {
             null
         }
+
+        // Match IME system navigation bar seamlessly to keyboard surface
+        window?.window?.let { imeWin ->
+            @Suppress("DEPRECATION")
+            imeWin.navigationBarColor = tokens.backgroundColor
+            val bg = tokens.backgroundColor
+            val r = ((bg ushr 16) and 0xFF) / 255.0
+            val g = ((bg ushr 8) and 0xFF) / 255.0
+            val b = (bg and 0xFF) / 255.0
+            val isLightBg = (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.52
+            WindowCompat.getInsetsController(imeWin, imeWin.decorView).isAppearanceLightNavigationBars = isLightBg
+        }
+
+        val ac = tokens.accentColor
+        val ar = ((ac ushr 16) and 0xFF) / 255.0
+        val ag = ((ac ushr 8) and 0xFF) / 255.0
+        val ab = (ac and 0xFF) / 255.0
+        val onAccent = if ((0.2126 * ar + 0.7152 * ag + 0.0722 * ab) > 0.56) 0xFF111827.toInt() else 0xFFFFFFFF.toInt()
+
         floatingHandleBar?.setBackgroundColor(tokens.functionalKeyBackgroundColor)
         floatingTitleText?.setTextColor(tokens.keyTextColor)
         floatingDockBtn?.apply {
-            setTextColor(tokens.keyTextColor)
+            setTextColor(onAccent)
             background = GradientDrawable().apply {
                 setColor(tokens.accentColor)
-                cornerRadius = 8f * density
+                cornerRadius = 12f * density
             }
         }
         val gutterBg = GradientDrawable().apply {
             setColor(tokens.functionalKeyBackgroundColor)
-            cornerRadius = 10f * density
+            cornerRadius = 14f * density
         }
         gutterExpandBtn?.apply {
             setTextColor(tokens.keyTextColor)

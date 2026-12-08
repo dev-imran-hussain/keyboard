@@ -101,6 +101,14 @@ class ToolbarSuggestionView(
         textSize = 20f * density
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val vectorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 1.8f * density
+    }
+    private val vectorPath = android.graphics.Path()
+    private val vectorRect = RectF()
 
     private data class StripItem(
         val rect: RectF,
@@ -110,8 +118,8 @@ class ToolbarSuggestionView(
         val onClick: (centerX: Float) -> Unit
     )
 
-    private val row1HeightPx = 42f * density
-    private val row2HeightPx = 36f * density
+    private val row1HeightPx = 48f * density
+    private val row2HeightPx = 40f * density
 
     private val hubRect = RectF()
     private val micRightRect = RectF()
@@ -301,22 +309,25 @@ class ToolbarSuggestionView(
             return
         }
 
-        // Left button: ← when expanded feature strip, else ⊞ Feature Hub
+        // Left button: ← when expanded feature strip, else 4-dot Feature Hub
         val leftBack = expandedTool != null
         val hubActive = leftBack || activePanel == PanelMode.MODES
-        canvas.drawRoundRect(hubRect, 16f * density, 16f * density, if (hubActive) activeHighlightPaint else pillBgPaint)
+        canvas.drawRoundRect(hubRect, 14f * density, 14f * density, if (hubActive) activeHighlightPaint else pillBgPaint)
         if (leftBack) {
-            canvas.drawText("←", hubRect.centerX(), hubRect.centerY() + tBaseline, textPaint)
+            drawBackArrowIcon(canvas, hubRect.centerX(), hubRect.centerY(), theme.keyTextColor)
         } else {
             drawFourDotHubIcon(canvas, hubRect.centerX(), hubRect.centerY(), activePanel == PanelMode.MODES)
         }
 
-        // Right fixed button: × (dismiss suggestions) or Mic / Language quick button
+        // Right fixed button: × (dismiss suggestions) or Mic quick button
         val rightButtonRect = if (suggestionItems.isNotEmpty()) dismissRect else micRightRect
         if (!rightButtonRect.isEmpty) {
-            canvas.drawRoundRect(rightButtonRect, 16f * density, 16f * density, pillBgPaint)
-            val rightGlyph = if (suggestionItems.isNotEmpty()) "×" else "🎙"
-            canvas.drawText(rightGlyph, rightButtonRect.centerX(), rightButtonRect.centerY() + tBaseline, textPaint)
+            canvas.drawRoundRect(rightButtonRect, 14f * density, 14f * density, pillBgPaint)
+            if (suggestionItems.isNotEmpty()) {
+                drawCloseIcon(canvas, rightButtonRect.centerX(), rightButtonRect.centerY(), theme.keyTextColor)
+            } else {
+                drawMicIcon(canvas, rightButtonRect.centerX(), rightButtonRect.centerY(), theme.keyTextColor)
+            }
         }
 
         val clipLeft = hubRect.right + 4f * density
@@ -406,9 +417,9 @@ class ToolbarSuggestionView(
 
     private fun drawFourDotHubIcon(canvas: Canvas, cx: Float, cy: Float, active: Boolean) {
         dotPaint.color = if (active) theme.accentColor else theme.functionalKeyTextColor
-        val box = 4.2f * density
-        val gap = 2.6f * density
-        val r = 1.4f * density
+        val box = 4.5f * density
+        val gap = 2.8f * density
+        val r = 1.6f * density
         val offsets = arrayOf(
             -gap / 2f - box to -gap / 2f - box,
             gap / 2f to -gap / 2f - box,
@@ -418,6 +429,38 @@ class ToolbarSuggestionView(
         for ((ox, oy) in offsets) {
             canvas.drawRoundRect(cx + ox, cy + oy, cx + ox + box, cy + oy + box, r, r, dotPaint)
         }
+    }
+
+    private fun drawBackArrowIcon(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        vectorStrokePaint.color = color
+        val s = 6.5f * density
+        canvas.drawLine(cx - s, cy, cx + s, cy, vectorStrokePaint)
+        vectorPath.reset()
+        vectorPath.moveTo(cx - s * 0.25f, cy - s * 0.68f)
+        vectorPath.lineTo(cx - s, cy)
+        vectorPath.lineTo(cx - s * 0.25f, cy + s * 0.68f)
+        canvas.drawPath(vectorPath, vectorStrokePaint)
+    }
+
+    private fun drawCloseIcon(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        vectorStrokePaint.color = color
+        val s = 5.2f * density
+        canvas.drawLine(cx - s, cy - s, cx + s, cy + s, vectorStrokePaint)
+        canvas.drawLine(cx + s, cy - s, cx - s, cy + s, vectorStrokePaint)
+    }
+
+    private fun drawMicIcon(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        vectorStrokePaint.color = color
+        val w = 3.4f * density
+        val h = 5.4f * density
+        vectorRect.set(cx - w, cy - h - 1.5f * density, cx + w, cy + h * 0.35f)
+        canvas.drawRoundRect(vectorRect, w, w, vectorStrokePaint)
+
+        val arcW = 6.2f * density
+        vectorRect.set(cx - arcW, cy - 3.5f * density, cx + arcW, cy + 4.8f * density)
+        canvas.drawArc(vectorRect, 0f, 180f, false, vectorStrokePaint)
+        canvas.drawLine(cx, cy + 4.8f * density, cx, cy + 7.5f * density, vectorStrokePaint)
+        canvas.drawLine(cx - 3.5f * density, cy + 7.5f * density, cx + 3.5f * density, cy + 7.5f * density, vectorStrokePaint)
     }
 
     private fun triggerGradientWave(originXInView: Float) {
@@ -496,7 +539,7 @@ class ToolbarSuggestionView(
                 onVoiceClick()
                 return
             }
-            if (hubRect.contains(x, y)) {
+            if (!hubRect.isEmpty && x <= hubRect.right + 4f * density) {
                 triggerGradientWave(hubRect.centerX())
                 if (expandedTool != null) {
                     expandedTool = null
@@ -510,13 +553,13 @@ class ToolbarSuggestionView(
                 return
             }
             if (suggestionItems.isNotEmpty()) {
-                if (dismissRect.contains(x, y)) {
+                if (!dismissRect.isEmpty && x >= dismissRect.left - 4f * density) {
                     onDismissSuggestionsClick()
                     return
                 }
                 val scrolledX = x + row1ScrollOffset
                 for ((rect, chip) in suggestionItems) {
-                    if (rect.contains(scrolledX, y)) {
+                    if (scrolledX >= rect.left && scrolledX <= rect.right) {
                         triggerGradientWave(x)
                         onSuggestionClick(chip)
                         return
@@ -525,7 +568,7 @@ class ToolbarSuggestionView(
                 return
             }
 
-            if (micRightRect.contains(x, y)) {
+            if (!micRightRect.isEmpty && x >= micRightRect.left - 4f * density) {
                 triggerGradientWave(micRightRect.centerX())
                 onVoiceClick()
                 return
@@ -533,21 +576,21 @@ class ToolbarSuggestionView(
 
             val scrolledX = x + row1ScrollOffset
             for (item in row1ScrollItems) {
-                if (item.rect.contains(scrolledX, y)) {
+                if (scrolledX >= item.rect.left && scrolledX <= item.rect.right) {
                     triggerGradientWave(x)
                     item.onClick(x)
                     return
                 }
             }
         } else if (shouldShowEmojiRow()) {
-            if (!emojiMoreRect.isEmpty && emojiMoreRect.contains(x, y)) {
+            if (!emojiMoreRect.isEmpty && x >= emojiMoreRect.left - 4f * density) {
                 val next = if (activePanel == PanelMode.EMOJI) PanelMode.NONE else PanelMode.EMOJI
                 onTogglePanelClick(next)
                 return
             }
             val scrolledX = x + row2ScrollOffset
             for ((rect, emoji) in row2EmojiItems) {
-                if (rect.contains(scrolledX, y)) {
+                if (scrolledX >= rect.left && scrolledX <= rect.right) {
                     onQuickEmojiClick(emoji)
                     return
                 }
@@ -598,7 +641,7 @@ class ToolbarSuggestionView(
             voiceBannerRect.set(padX, top1, width - padX, bot1)
             row1MaxScroll = 0f
         } else {
-            val sideBtnSize = 34f * density
+            val sideBtnSize = 40f * density
             hubRect.set(padX, top1, padX + sideBtnSize, bot1)
 
             val rightRect = RectF(width - padX - sideBtnSize, top1, width - padX, bot1)
@@ -613,7 +656,7 @@ class ToolbarSuggestionView(
             val visibleWidth = (areaEnd - areaStart).coerceAtLeast(1f)
 
             if (suggestions.isNotEmpty()) {
-                val minChipW = 74f * density
+                val minChipW = 78f * density
                 val naturalW = visibleWidth / suggestions.size.coerceAtLeast(1)
                 val chipW = maxOf(minChipW, naturalW)
                 var curX = areaStart
@@ -628,7 +671,7 @@ class ToolbarSuggestionView(
                 val itemSpecs = buildExpandedStripItems(expandedTool!!)
                 for ((label, active, action) in itemSpecs) {
                     val textW = textPaint.measureText(label)
-                    val itemW = (textW + 22f * density).coerceAtLeast(56f * density)
+                    val itemW = (textW + 24f * density).coerceAtLeast(56f * density)
                     row1ScrollItems.add(
                         StripItem(
                             rect = RectF(curX, top1 + 1f * density, curX + itemW, bot1 - 1f * density),
@@ -648,7 +691,7 @@ class ToolbarSuggestionView(
                 for (tool in tools) {
                     val label = if (tool == ToolbarTool.INCOGNITO && isIncognito) "🕶 ON" else tool.iconLabel
                     val textW = textPaint.measureText(label)
-                    val itemW = (textW + 18f * density).coerceAtLeast(42f * density)
+                    val itemW = (textW + 20f * density).coerceAtLeast(48f * density)
                     val isActive = when (tool) {
                         ToolbarTool.FONTS -> toolbarPrefs.activeFontStyle != StylishFontStyle.STANDARD
                         ToolbarTool.EMOJI -> activePanel == PanelMode.EMOJI
@@ -671,7 +714,7 @@ class ToolbarSuggestionView(
                     curX += itemW + 4f * density
                 }
                 // Trailing "+ Edit" shortcut inside custom toolbar
-                val editW = 48f * density
+                val editW = 54f * density
                 row1ScrollItems.add(
                     StripItem(
                         rect = RectF(curX, top1 + 1f * density, curX + editW, bot1 - 1f * density),
@@ -689,7 +732,7 @@ class ToolbarSuggestionView(
         if (shouldShowEmojiRow()) {
             val top2 = row1HeightPx + 2f * density
             val bot2 = height - 2f * density
-            val moreW = 36f * density
+            val moreW = 42f * density
             emojiMoreRect.set(width - padX - moreW, top2 + 2f * density, width - padX, bot2 - 2f * density)
 
             val defaults = listOf(
@@ -697,7 +740,7 @@ class ToolbarSuggestionView(
             )
             val combinedEmojis = (recentEmojis + defaults).distinct().take(18)
             var curX = padX
-            val cellW = 36f * density
+            val cellW = 40f * density
             for (em in combinedEmojis) {
                 row2EmojiItems.add(RectF(curX, top2, curX + cellW, bot2) to em)
                 curX += cellW

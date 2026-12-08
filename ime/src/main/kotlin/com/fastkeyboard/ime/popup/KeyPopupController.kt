@@ -146,7 +146,9 @@ class KeyPopupController(
         private var selectedIndex: Int = -1
         private var cellWidth: Float = 0f
         private var cellHeight: Float = 0f
-        private var cornerRadius: Float = 10f * density
+        private var cornerRadius: Float = 14f * density
+        private var normalTextColor: Int = 0xFFFFFFFF.toInt()
+        private var selectedTextColor: Int = 0xFFFFFFFF.toInt()
 
         init {
             applyTheme(theme)
@@ -155,9 +157,15 @@ class KeyPopupController(
         fun applyTheme(theme: KeyboardThemeTokens) {
             bgPaint.color = theme.keyPressedColor
             highlightPaint.color = theme.accentColor
-            borderPaint.color = if (theme.showKeyBorders) theme.keyBorderColor else 0x2AFFFFFF
-            textPaint.color = theme.keyTextColor
-            cornerRadius = (theme.cornerRadiusDp + 3f).coerceAtLeast(10f) * density
+            borderPaint.color = if (theme.showKeyBorders) theme.keyBorderColor else 0x33FFFFFF
+            normalTextColor = theme.keyTextColor
+            val r = ((theme.accentColor ushr 16) and 0xFF) / 255.0
+            val g = ((theme.accentColor ushr 8) and 0xFF) / 255.0
+            val b = (theme.accentColor and 0xFF) / 255.0
+            val luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            selectedTextColor = if (luma > 0.56) 0xFF111827.toInt() else 0xFFFFFFFF.toInt()
+            textPaint.color = normalTextColor
+            cornerRadius = (theme.cornerRadiusDp + 6f).coerceAtLeast(12f) * density
             invalidate()
         }
 
@@ -193,6 +201,9 @@ class KeyPopupController(
                 if (i == selectedIndex) {
                     cellRect.set(left + 3f * density, 3f * density, right - 3f * density, height - 3f * density)
                     canvas.drawRoundRect(cellRect, cornerRadius * 0.75f, cornerRadius * 0.75f, highlightPaint)
+                    textPaint.color = selectedTextColor
+                } else {
+                    textPaint.color = normalTextColor
                 }
                 val cx = (left + right) / 2f
                 val cy = height / 2f + baselineOffset

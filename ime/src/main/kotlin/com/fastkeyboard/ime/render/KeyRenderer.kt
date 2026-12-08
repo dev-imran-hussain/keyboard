@@ -5,11 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
+import com.fastkeyboard.core.model.EditorActionType
 import com.fastkeyboard.core.model.KeyType
 import com.fastkeyboard.core.model.KeyboardMode
 import com.fastkeyboard.core.model.KeyboardState
@@ -21,11 +23,14 @@ import com.fastkeyboard.core.model.StylishFontStyle
 import com.fastkeyboard.core.model.ThemeType
 import com.fastkeyboard.core.text.UnicodeFontStyler
 import com.fastkeyboard.ime.layout.PositionedKey
+import kotlin.math.min
 
 /**
- * Draws keyboard background (solid, gradient, or cached photo bitmap) and key caps
- * directly onto a Canvas using pre-allocated Paint/Rect/Shader objects.
- * Performs zero object allocations inside draw().
+ * High-speed Canvas keyboard renderer aligned with Material Design 3 Expressive:
+ * - Zero object allocations inside draw()
+ * - Vector-drawn Canvas icons for Shift, Backspace, Enter/Search/Send/Done, and Globe
+ * - Automatic high-contrast onAccent color computation (>= 4.5:1)
+ * - Pill-shaped Spacebar & Enter in Rounded style for expressive shape contrast
  */
 class KeyRenderer(
     private var theme: KeyboardThemeTokens = KeyboardThemeTokens.DefaultDark,
@@ -38,7 +43,7 @@ class KeyRenderer(
     private val keyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0x3A000000
+        color = 0x36000000
     }
     private val shadowRectScratch = RectF()
     private val functionalKeyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -50,8 +55,21 @@ class KeyRenderer(
     }
     private val shiftIndicatorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
         strokeWidth = 2.5f * density
     }
+    private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 1.9f * density
+    }
+    private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val iconPath = Path()
+    private val iconRectScratch = RectF()
+
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT
@@ -62,10 +80,15 @@ class KeyRenderer(
         typeface = Typeface.DEFAULT_BOLD
         textSize = 14f * density
     }
+    private val accentLabelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        textSize = 14f * density
+    }
     private val hintPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.RIGHT
         typeface = Typeface.DEFAULT
-        textSize = 9.5f * density
+        textSize = 10f * density
     }
 
     private val srcBitmapRect = Rect()
@@ -82,6 +105,7 @@ class KeyRenderer(
     private var surfaceWidth: Int = 0
     private var surfaceHeight: Int = 0
     private var rgbHue: Float = -1f
+    private var onAccentColor: Int = 0xFFFFFFFF.toInt()
 
     private var staticCacheBitmap: Bitmap? = null
     private var staticCacheCanvas: Canvas? = null
@@ -93,6 +117,7 @@ class KeyRenderer(
     private var cachedIncognito: Boolean = false
     private var cachedFormFactor: LayoutFormFactor? = null
     private var cachedFontStyle: StylishFontStyle? = null
+    private var cachedEditorAction: EditorActionType? = null
 
     init {
         applyTheme(theme, backgroundBitmap = null, customTypeface = null)
@@ -109,6 +134,7 @@ class KeyRenderer(
             srcBitmapRect.set(0, 0, backgroundBitmap.width, backgroundBitmap.height)
         }
 
+        onAccentColor = computeContrastForeground(newTheme.accentColor)
         keyBgPaint.color = newTheme.keyBackgroundColor
         functionalKeyBgPaint.color = newTheme.functionalKeyBackgroundColor
         pressedKeyBgPaint.color = newTheme.keyPressedColor
@@ -117,12 +143,24 @@ class KeyRenderer(
         borderPaint.color = newTheme.keyBorderColor
         labelPaint.color = newTheme.keyTextColor
         functionalLabelPaint.color = newTheme.functionalKeyTextColor
-        hintPaint.color = (newTheme.functionalKeyTextColor and 0x00FFFFFF) or (0x99 shl 24)
-        bgScrimPaint.color = if (isColorDark(newTheme.keyTextColor)) 0x22FFFFFF else 0x33000000
+        accentLabelPaint.color = onAccentColor
+        hintPaint.color = (newTheme.functionalKeyTextColor and 0x00FFFFFF) or (0xB3 shl 24)
+        bgScrimPaint.color = if (isColorDark(newTheme.keyTextColor)) 0x26FFFFFF else 0x42000000
+
+        // Ensure legible labels over transparent photo backgrounds
+        if (newTheme.type == ThemeType.CUSTOM_PHOTO && newTheme.keyTransparency > 0.30f) {
+            val shadowColor = if (isColorDark(newTheme.keyTextColor)) 0x99FFFFFF.toInt() else 0xAA000000.toInt()
+            labelPaint.setShadowLayer(2.5f * density, 0f, 1f * density, shadowColor)
+            functionalLabelPaint.setShadowLayer(2f * density, 0f, 1f * density, shadowColor)
+        } else {
+            labelPaint.clearShadowLayer()
+            functionalLabelPaint.clearShadowLayer()
+        }
 
         val resolvedTypeface = customTypeface ?: Typeface.DEFAULT
         labelPaint.typeface = resolvedTypeface
         functionalLabelPaint.typeface = Typeface.create(resolvedTypeface, Typeface.BOLD)
+        accentLabelPaint.typeface = Typeface.create(resolvedTypeface, Typeface.BOLD)
         hintPaint.typeface = resolvedTypeface
 
         cornerRadiusPx = newTheme.cornerRadiusDp * density
@@ -160,6 +198,8 @@ class KeyRenderer(
         borderPaint.color = borderColor
         accentKeyBgPaint.color = rgbColor
         shiftIndicatorPaint.color = rgbColor
+        onAccentColor = computeContrastForeground(rgbColor)
+        accentLabelPaint.color = onAccentColor
     }
 
     fun applyKeySizeScale(scale: Float) {
@@ -167,7 +207,8 @@ class KeyRenderer(
         if (clamped == currentKeySizeScale) return
         currentKeySizeScale = clamped
         labelPaint.textSize = 21.5f * density * clamped
-        functionalLabelPaint.textSize = 14.5f * density * clamped
+        functionalLabelPaint.textSize = 14f * density * clamped
+        accentLabelPaint.textSize = 14f * density * clamped
         hintPaint.textSize = 10f * density * clamped
         staticCacheDirty = true
     }
@@ -202,7 +243,8 @@ class KeyRenderer(
             cachedLanguage == state.activeLanguage &&
             cachedIncognito == state.isIncognito &&
             cachedFormFactor == state.formFactor &&
-            cachedFontStyle == state.activeFontStyle
+            cachedFontStyle == state.activeFontStyle &&
+            cachedEditorAction == state.editorAction
 
         if (!cacheValid) {
             rebuildStaticLayer(rows, state, charBaselineOffset, funcBaselineOffset)
@@ -211,7 +253,6 @@ class KeyRenderer(
         val layerBmp = staticCacheBitmap
         if (layerBmp != null && !layerBmp.isRecycled) {
             canvas.drawBitmap(layerBmp, 0f, 0f, null)
-            // Draw only dynamic key overlays (pressed keys or active Spacebar cursor mode)
             for (r in rows.indices) {
                 val row = rows[r]
                 for (k in row.indices) {
@@ -264,6 +305,7 @@ class KeyRenderer(
         cachedIncognito = state.isIncognito
         cachedFormFactor = state.formFactor
         cachedFontStyle = state.activeFontStyle
+        cachedEditorAction = state.editorAction
         staticCacheDirty = false
     }
 
@@ -306,55 +348,199 @@ class KeyRenderer(
         val spec = key.spec
         val rect = key.rect
 
+        val isCursorActive = !suppressCursorHighlight && spec.type == KeyType.SPACE && state.isCursorGestureActive
+        val isAccentFill = !isPressed && (
+            isCursorActive ||
+                spec.type == KeyType.ENTER ||
+                (spec.type == KeyType.SHIFT && state.shiftState == ShiftState.CAPS_LOCK)
+            )
+
         val bgPaint = when {
-            !suppressCursorHighlight && spec.type == KeyType.SPACE && state.isCursorGestureActive -> accentKeyBgPaint
+            isCursorActive -> accentKeyBgPaint
             isPressed -> pressedKeyBgPaint
-            spec.type == KeyType.ENTER -> accentKeyBgPaint
-            spec.type == KeyType.SHIFT && state.shiftState == ShiftState.CAPS_LOCK -> accentKeyBgPaint
+            isAccentFill -> accentKeyBgPaint
             spec.isFunctional -> functionalKeyBgPaint
             else -> keyBgPaint
         }
 
+        // Expressive M3 shape contrast: pill silhouette for Spacebar & Enter when Rounded theme is active
+        val radius = if (
+            cornerRadiusPx >= 5f * density &&
+            (spec.type == KeyType.SPACE || spec.type == KeyType.ENTER)
+        ) {
+            min(rect.height() * 0.48f, 22f * density)
+        } else {
+            cornerRadiusPx
+        }
+
         if (!isPressed && !theme.showKeyBorders && theme.keyTransparency < 0.35f) {
             shadowRectScratch.set(rect.left, rect.top + 1.2f * density, rect.right, rect.bottom + 1.4f * density)
-            canvas.drawRoundRect(shadowRectScratch, cornerRadiusPx, cornerRadiusPx, keyShadowPaint)
+            canvas.drawRoundRect(shadowRectScratch, radius, radius, keyShadowPaint)
         }
-        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, bgPaint)
+        canvas.drawRoundRect(rect, radius, radius, bgPaint)
 
         if (theme.showKeyBorders || (theme.isRgbAnimated && rgbHue >= 0f)) {
-            canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, borderPaint)
-        }
-
-        if (spec.type == KeyType.SHIFT && state.shiftState == ShiftState.SHIFTED_ONCE) {
-            val indicatorWidth = rect.width() * 0.32f
-            val indicatorY = rect.bottom - 5f * density
-            canvas.drawLine(
-                rect.centerX() - indicatorWidth / 2f,
-                indicatorY,
-                rect.centerX() + indicatorWidth / 2f,
-                indicatorY,
-                shiftIndicatorPaint
-            )
+            canvas.drawRoundRect(rect, radius, radius, borderPaint)
         }
 
         val hint = spec.hintLabel
         if (hint != null) {
             canvas.drawText(
                 hint,
-                rect.right - 4.5f * density,
-                rect.top + 11f * density,
+                rect.right - 5f * density,
+                rect.top + 11.5f * density,
                 hintPaint
             )
         }
 
-        val label = resolveLabel(key, state, suppressCursorHighlight)
-        val useFuncPaint = spec.isFunctional || spec.type == KeyType.SPACE || label.length > 2
-        val textPaint = if (useFuncPaint) functionalLabelPaint else labelPaint
-        val baselineOffset = if (useFuncPaint) funcBaselineOffset else charBaselineOffset
+        val fgColor = when {
+            isAccentFill -> onAccentColor
+            spec.isFunctional -> theme.functionalKeyTextColor
+            else -> theme.keyTextColor
+        }
 
-        val centerX = rect.centerX()
-        val centerY = rect.centerY() + baselineOffset
-        canvas.drawText(label, centerX, centerY, textPaint)
+        when (spec.type) {
+            KeyType.SHIFT -> drawShiftIcon(canvas, rect, state.shiftState, fgColor)
+            KeyType.BACKSPACE -> drawBackspaceIcon(canvas, rect, fgColor)
+            KeyType.ENTER -> drawEnterIcon(canvas, rect, state.editorAction, fgColor)
+            KeyType.LANGUAGE_SWITCH -> drawGlobeIcon(canvas, rect, fgColor)
+            else -> {
+                val label = resolveLabel(key, state, suppressCursorHighlight)
+                val useFuncPaint = spec.isFunctional || spec.type == KeyType.SPACE || label.length > 2
+                val textPaint = when {
+                    isAccentFill -> accentLabelPaint
+                    useFuncPaint -> functionalLabelPaint
+                    else -> labelPaint
+                }
+                val baselineOffset = if (useFuncPaint) funcBaselineOffset else charBaselineOffset
+                canvas.drawText(label, rect.centerX(), rect.centerY() + baselineOffset, textPaint)
+            }
+        }
+    }
+
+    private fun drawShiftIcon(canvas: Canvas, rect: RectF, shiftState: ShiftState, fgColor: Int) {
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val s = min(rect.width(), rect.height()) * 0.24f * currentKeySizeScale.coerceAtMost(1.22f)
+
+        iconPath.reset()
+        iconPath.moveTo(cx, cy - s)
+        iconPath.lineTo(cx + s * 0.95f, cy + s * 0.05f)
+        iconPath.lineTo(cx + s * 0.42f, cy + s * 0.05f)
+        iconPath.lineTo(cx + s * 0.42f, cy + s * 0.78f)
+        iconPath.lineTo(cx - s * 0.42f, cy + s * 0.78f)
+        iconPath.lineTo(cx - s * 0.42f, cy + s * 0.05f)
+        iconPath.lineTo(cx - s * 0.95f, cy + s * 0.05f)
+        iconPath.close()
+
+        when (shiftState) {
+            ShiftState.LOWERCASE -> {
+                iconStrokePaint.color = fgColor
+                canvas.drawPath(iconPath, iconStrokePaint)
+            }
+            ShiftState.SHIFTED_ONCE -> {
+                iconFillPaint.color = theme.accentColor
+                canvas.drawPath(iconPath, iconFillPaint)
+                val barY = cy + s * 1.08f
+                shiftIndicatorPaint.color = theme.accentColor
+                canvas.drawLine(cx - s * 0.55f, barY, cx + s * 0.55f, barY, shiftIndicatorPaint)
+            }
+            ShiftState.CAPS_LOCK -> {
+                iconFillPaint.color = fgColor
+                canvas.drawPath(iconPath, iconFillPaint)
+                val barY = cy + s * 1.12f
+                shiftIndicatorPaint.color = fgColor
+                canvas.drawLine(cx - s * 0.62f, barY, cx + s * 0.62f, barY, shiftIndicatorPaint)
+            }
+        }
+    }
+
+    private fun drawBackspaceIcon(canvas: Canvas, rect: RectF, fgColor: Int) {
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val w = min(rect.width(), rect.height()) * 0.28f * currentKeySizeScale.coerceAtMost(1.2f)
+        val h = w * 0.72f
+
+        iconStrokePaint.color = fgColor
+        iconPath.reset()
+        iconPath.moveTo(cx - w, cy)
+        iconPath.lineTo(cx - w * 0.42f, cy - h)
+        iconPath.lineTo(cx + w * 0.92f, cy - h)
+        iconPath.lineTo(cx + w * 0.92f, cy + h)
+        iconPath.lineTo(cx - w * 0.42f, cy + h)
+        iconPath.close()
+        canvas.drawPath(iconPath, iconStrokePaint)
+
+        val xSize = h * 0.44f
+        val xCx = cx + w * 0.24f
+        canvas.drawLine(xCx - xSize, cy - xSize, xCx + xSize, cy + xSize, iconStrokePaint)
+        canvas.drawLine(xCx + xSize, cy - xSize, xCx - xSize, cy + xSize, iconStrokePaint)
+    }
+
+    private fun drawEnterIcon(canvas: Canvas, rect: RectF, action: EditorActionType, fgColor: Int) {
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val s = min(rect.width(), rect.height()) * 0.24f * currentKeySizeScale.coerceAtMost(1.2f)
+        iconStrokePaint.color = fgColor
+
+        when (action) {
+            EditorActionType.SEARCH -> {
+                val r = s * 0.62f
+                canvas.drawCircle(cx - s * 0.18f, cy - s * 0.18f, r, iconStrokePaint)
+                canvas.drawLine(cx + s * 0.26f, cy + s * 0.26f, cx + s * 0.85f, cy + s * 0.85f, iconStrokePaint)
+            }
+            EditorActionType.DONE -> {
+                iconPath.reset()
+                iconPath.moveTo(cx - s * 0.78f, cy + s * 0.05f)
+                iconPath.lineTo(cx - s * 0.22f, cy + s * 0.62f)
+                iconPath.lineTo(cx + s * 0.82f, cy - s * 0.56f)
+                canvas.drawPath(iconPath, iconStrokePaint)
+            }
+            EditorActionType.SEND -> {
+                iconPath.reset()
+                iconPath.moveTo(cx - s * 0.85f, cy - s * 0.72f)
+                iconPath.lineTo(cx + s * 0.88f, cy)
+                iconPath.lineTo(cx - s * 0.85f, cy + s * 0.72f)
+                iconPath.lineTo(cx - s * 0.48f, cy)
+                iconPath.close()
+                canvas.drawPath(iconPath, iconStrokePaint)
+            }
+            EditorActionType.GO,
+            EditorActionType.NEXT -> {
+                canvas.drawLine(cx - s * 0.75f, cy, cx + s * 0.75f, cy, iconStrokePaint)
+                iconPath.reset()
+                iconPath.moveTo(cx + s * 0.22f, cy - s * 0.54f)
+                iconPath.lineTo(cx + s * 0.78f, cy)
+                iconPath.lineTo(cx + s * 0.22f, cy + s * 0.54f)
+                canvas.drawPath(iconPath, iconStrokePaint)
+            }
+            EditorActionType.ENTER,
+            EditorActionType.PREVIOUS -> {
+                iconPath.reset()
+                iconPath.moveTo(cx + s * 0.72f, cy - s * 0.55f)
+                iconPath.lineTo(cx + s * 0.72f, cy + s * 0.20f)
+                iconPath.lineTo(cx - s * 0.72f, cy + s * 0.20f)
+                canvas.drawPath(iconPath, iconStrokePaint)
+
+                iconPath.reset()
+                iconPath.moveTo(cx - s * 0.26f, cy - s * 0.26f)
+                iconPath.lineTo(cx - s * 0.76f, cy + s * 0.20f)
+                iconPath.lineTo(cx - s * 0.26f, cy + s * 0.66f)
+                canvas.drawPath(iconPath, iconStrokePaint)
+            }
+        }
+    }
+
+    private fun drawGlobeIcon(canvas: Canvas, rect: RectF, fgColor: Int) {
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val r = min(rect.width(), rect.height()) * 0.24f * currentKeySizeScale.coerceAtMost(1.2f)
+        iconStrokePaint.color = fgColor
+
+        canvas.drawCircle(cx, cy, r, iconStrokePaint)
+        iconRectScratch.set(cx - r * 0.48f, cy - r, cx + r * 0.48f, cy + r)
+        canvas.drawOval(iconRectScratch, iconStrokePaint)
+        canvas.drawLine(cx - r * 0.94f, cy, cx + r * 0.94f, cy, iconStrokePaint)
     }
 
     private fun drawBackground(canvas: Canvas) {
@@ -413,6 +599,14 @@ class KeyRenderer(
         return luma < 128.0
     }
 
+    private fun computeContrastForeground(bgArgb: Int): Int {
+        val r = ((bgArgb ushr 16) and 0xFF) / 255.0
+        val g = ((bgArgb ushr 8) and 0xFF) / 255.0
+        val b = (bgArgb and 0xFF) / 255.0
+        val luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        return if (luma > 0.56) 0xFF111827.toInt() else 0xFFFFFFFF.toInt()
+    }
+
     private fun resolveLabel(
         key: PositionedKey,
         state: KeyboardState,
@@ -420,17 +614,11 @@ class KeyRenderer(
     ): String {
         val spec = key.spec
         return when (spec.type) {
-            KeyType.SHIFT -> when (state.shiftState) {
-                ShiftState.LOWERCASE -> "⇧"
-                ShiftState.SHIFTED_ONCE -> "⬆"
-                ShiftState.CAPS_LOCK -> "⇪"
-            }
-            KeyType.LANGUAGE_SWITCH -> "🌐"
             KeyType.SPACE -> when {
                 !suppressCursorHighlight && state.isCursorGestureActive -> "◀ Cursor ▶"
                 state.isIncognito -> "Incognito"
-                state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINDI -> "हिन्दी"
-                state.activeLanguage == com.fastkeyboard.core.model.LanguageId.HINGLISH -> "En/Hi"
+                state.activeLanguage == LanguageId.HINDI -> "हिन्दी"
+                state.activeLanguage == LanguageId.HINGLISH -> "En / Hi"
                 else -> "English"
             }
             KeyType.CHARACTER -> {

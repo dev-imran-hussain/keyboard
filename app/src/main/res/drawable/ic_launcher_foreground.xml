@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 4 top rounded key pills (x: 25..83, y: 37.25..51.25) -->
+    <path
+        android:fillColor="#DBB47D"
+        android:pathData="M30.75,37.25 A5.75,5.75 0 0,1 36.5,43 L36.5,45.5 A5.75,5.75 0 0,1 30.75,51.25 A5.75,5.75 0 0,1 25,45.5 L25,43 A5.75,5.75 0 0,1 30.75,37.25 Z" />
+    <path
+        android:fillColor="#DBB47D"
+        android:pathData="M46.25,37.25 A5.75,5.75 0 0,1 52,43 L52,45.5 A5.75,5.75 0 0,1 46.25,51.25 A5.75,5.75 0 0,1 40.5,45.5 L40.5,43 A5.75,5.75 0 0,1 46.25,37.25 Z" />
+    <path
+        android:fillColor="#DBB47D"
+        android:pathData="M61.75,37.25 A5.75,5.75 0 0,1 67.5,43 L67.5,45.5 A5.75,5.75 0 0,1 61.75,51.25 A5.75,5.75 0 0,1 56,45.5 L56,43 A5.75,5.75 0 0,1 61.75,37.25 Z" />
+    <path
+        android:fillColor="#DBB47D"
+        android:pathData="M77.25,37.25 A5.75,5.75 0 0,1 83,43 L83,45.5 A5.75,5.75 0 0,1 77.25,51.25 A5.75,5.75 0 0,1 71.5,45.5 L71.5,43 A5.75,5.75 0 0,1 77.25,37.25 Z" />
+    <!-- Bottom terracotta spacebar capsule (x: 25..83, y: 56.75..70.75) -->
+    <path
+        android:fillColor="#D87053"
+        android:pathData="M32,56.75 L76,56.75 A7,7 0 0,1 83,63.75 A7,7 0 0,1 76,70.75 L32,70.75 A7,7 0 0,1 25,63.75 A7,7 0 0,1 32,56.75 Z" />
+</vector>

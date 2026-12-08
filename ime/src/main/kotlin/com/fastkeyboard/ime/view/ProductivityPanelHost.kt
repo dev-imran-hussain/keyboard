@@ -1,15 +1,14 @@
 package com.fastkeyboard.ime.view
 
 import android.content.Context
-import android.graphics.Color
+import android.content.res.Configuration
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -33,14 +32,10 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /**
- * Well-structured AMOLED dark ViewGroup host for all FastKeyboard panels:
- * - Emoji (search + category icons + 7-col grid + backspace footer)
- * - Kaomoji & Symbols (Math, Currency, Arrows)
- * - Local Offline GIFs (via FileProvider + commitContent)
- * - Clipboard History (elevated rounded cards + quick Pin/Del/Search)
- * - Snippets, Contacts, Date & Time
- * - Offline AI Assistant (Grammar, Rewrite, Summarize, Translate)
- * - Feature Hub & Modes (4-column icon grid + Form Factor selector + quick toggles)
+ * Ground-up M3 Expressive keyboard panel architecture:
+ * 1. Top Contextual Header / Inline Search Pill Bar
+ * 2. Adaptive Multi-Column Scrollable Content Region (tone-based surface hierarchy)
+ * 3. 48dp Bottom Navigation Dock with M3 active pill indicators & Canvas vector icons
  */
 class ProductivityPanelHost(
     context: Context,
@@ -97,6 +92,7 @@ class ProductivityPanelHost(
 
     private val density = context.resources.displayMetrics.density
     private var theme = KeyboardThemeTokens.DefaultDark
+    private var palette = PanelPalette.from(theme)
     private var activePanel = PanelMode.NONE
     private var inlineSearchActive = false
     private var searchQuery = ""
@@ -104,10 +100,13 @@ class ProductivityPanelHost(
     private var selectedEmojiCategory: EmojiCategory? = null
     private var selectedSymbolGroup: SymbolGroup = SymbolGroup.KAOMOJI
 
+    private val topHeaderBar: LinearLayout
     private val searchBanner: LinearLayout
     private val searchBannerText: TextView
+    private val handwritingCandidateStrip: LinearLayout
     private val contentScroll: ScrollView
     private val contentColumn: LinearLayout
+    private val bottomDivider: View
     private val bottomBar: LinearLayout
 
     // Cached state snapshots
@@ -128,60 +127,104 @@ class ProductivityPanelHost(
     private var handwritingLanguage: LanguageId = LanguageId.ENGLISH
     private var handwritingCandidates: List<String> = emptyList()
     private var handwritingCanvas: HandwritingCanvasView? = null
-    private val handwritingCandidateStrip: LinearLayout
 
     init {
         orientation = VERTICAL
-        setPadding(dp(8), dp(4), dp(8), dp(4))
 
-        handwritingCandidateStrip = LinearLayout(context).apply {
+        topHeaderBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
-            setPadding(dp(2), dp(2), dp(2), dp(4))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
         }
-        addView(handwritingCandidateStrip, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+        addView(topHeaderBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         searchBanner = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(12), dp(6), dp(8), dp(6))
+        }
+        val searchIcon = ImageView(context).apply {
+            setPadding(0, 0, dp(8), 0)
         }
         searchBannerText = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), dp(4), dp(6), dp(4))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
+        searchBanner.addView(searchIcon, LayoutParams(dp(26), dp(22)))
         searchBanner.addView(searchBannerText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        searchBanner.addView(makeSmallButton("Clear") { callbacks.onClearInlineSearch() })
-        searchBanner.addView(makeSmallButton("Done") { callbacks.onToggleInlineSearch(false) })
-        addView(searchBanner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        searchBanner.addView(makeActionChip(label = "Clear", icon = null, highlighted = false) {
+            callbacks.onClearInlineSearch()
+        })
+        searchBanner.addView(makeActionChip(label = "Done", icon = null, highlighted = true) {
+            callbacks.onToggleInlineSearch(false)
+        })
+        addView(
+            searchBanner,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(10), dp(6), dp(10), dp(4))
+            }
+        )
+
+        handwritingCandidateStrip = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        addView(handwritingCandidateStrip, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
 
         contentColumn = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(0, dp(2), 0, dp(6))
+            setPadding(dp(10), dp(4), dp(10), dp(8))
         }
         contentScroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(contentColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(230)))
+        addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(248)))
+
+        bottomDivider = View(context)
+        addView(bottomDivider, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)))
 
         bottomBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4), 0, dp(2))
+            setPadding(dp(6), dp(4), dp(6), dp(4))
         }
-        addView(bottomBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+        addView(bottomBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(52)))
 
         applyTheme(theme)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        if (activePanel != PanelMode.NONE) {
+            updateAdaptiveContainerHeights()
+            renderCurrentPanel()
+        }
+    }
+
     fun applyTheme(newTheme: KeyboardThemeTokens) {
         theme = newTheme
-        setBackgroundColor(newTheme.backgroundColor)
-        searchBanner.background = roundedBox(newTheme.functionalKeyBackgroundColor, cornerDp = 16f)
-        searchBannerText.setTextColor(newTheme.keyTextColor)
+        palette = PanelPalette.from(newTheme)
+        setBackgroundColor(palette.panelBg)
+        topHeaderBar.setBackgroundColor(palette.headerBg)
+        bottomBar.setBackgroundColor(palette.headerBg)
+        bottomDivider.setBackgroundColor(palette.hairline)
+
+        searchBanner.background = panelRoundedDrawable(
+            fillColor = palette.containerHigh,
+            cornerPx = 22f * density,
+            strokeColor = palette.hairline,
+            strokeWidthPx = dp(1)
+        )
+        (searchBanner.getChildAt(0) as? ImageView)?.setImageDrawable(
+            PanelVectorIconDrawable(PanelIconKind.SEARCH, palette.textSecondary, dp(18))
+        )
+        searchBannerText.setTextColor(palette.textPrimary)
+        handwritingCanvas?.applyTheme(newTheme)
         renderCurrentPanel()
     }
 
@@ -192,13 +235,19 @@ class ProductivityPanelHost(
         visibility = if (mode == PanelMode.NONE) View.GONE else View.VISIBLE
         if (mode == PanelMode.NONE) return
 
-        val scrollLp = contentScroll.layoutParams as LayoutParams
-        scrollLp.height = if (inlineSearch) dp(112) else dp(236)
-        contentScroll.layoutParams = scrollLp
+        updateAdaptiveContainerHeights()
 
+        topHeaderBar.visibility = if (inlineSearch || mode == PanelMode.HANDWRITING) View.GONE else View.VISIBLE
         bottomBar.visibility = if (inlineSearch) View.GONE else View.VISIBLE
+        bottomDivider.visibility = if (inlineSearch) View.GONE else View.VISIBLE
         searchBanner.visibility = if (inlineSearch) View.VISIBLE else View.GONE
-        searchBannerText.text = if (query.isEmpty()) "Type below to filter..." else "🔍  $query"
+        if (inlineSearch) {
+            (searchBanner.getChildAt(0) as? ImageView)?.setImageDrawable(
+                PanelVectorIconDrawable(PanelIconKind.SEARCH, palette.accent, dp(18))
+            )
+            searchBannerText.text = if (query.isEmpty()) "Type below to filter..." else query
+            searchBannerText.setTextColor(if (query.isEmpty()) palette.textSecondary else palette.textPrimary)
+        }
 
         renderCurrentPanel()
     }
@@ -249,20 +298,44 @@ class ProductivityPanelHost(
     fun updateHandwritingState(language: LanguageId, candidates: List<String>) {
         handwritingLanguage = if (language == LanguageId.HINDI) LanguageId.HINDI else LanguageId.ENGLISH
         handwritingCandidates = candidates
+        handwritingCanvas?.setLanguage(handwritingLanguage)
         if (activePanel == PanelMode.HANDWRITING) {
             rebuildHandwritingSuggestionStrip()
         }
     }
 
+    private fun isWideViewport(): Boolean = resources.configuration.screenWidthDp >= 600
+    private fun isCompactHeight(): Boolean =
+        resources.configuration.screenHeightDp < 480 ||
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun updateAdaptiveContainerHeights() {
+        val targetHeightDp = when {
+            inlineSearchActive -> 118
+            isCompactHeight() -> 156
+            advancedModes.formFactor == LayoutFormFactor.FLOATING -> 204
+            isWideViewport() -> 256
+            else -> 244
+        }
+        val scrollLp = contentScroll.layoutParams as LayoutParams
+        if (scrollLp.height != dp(targetHeightDp)) {
+            scrollLp.height = dp(targetHeightDp)
+            contentScroll.layoutParams = scrollLp
+        }
+    }
+
     private fun renderCurrentPanel() {
         if (activePanel == PanelMode.NONE) return
-        handwritingCandidateStrip.visibility = if (activePanel == PanelMode.HANDWRITING) View.VISIBLE else View.GONE
-        contentScroll.visibility = if (activePanel == PanelMode.HANDWRITING) View.GONE else View.VISIBLE
-        if (activePanel != PanelMode.HANDWRITING) {
+        val isHandwriting = activePanel == PanelMode.HANDWRITING
+        handwritingCandidateStrip.visibility = if (isHandwriting) View.VISIBLE else View.GONE
+        contentScroll.visibility = if (isHandwriting) View.GONE else View.VISIBLE
+
+        if (!isHandwriting) {
             handwritingCanvas?.let { removeView(it) }
             handwritingCanvas = null
         }
 
+        topHeaderBar.removeAllViews()
         contentColumn.removeAllViews()
         rebuildBottomBar()
 
@@ -279,212 +352,294 @@ class ProductivityPanelHost(
         }
     }
 
+    // =========================================================================
+    // 1. TOP CONTEXTUAL HEADER BUILDER
+    // =========================================================================
+
+    private fun setHeader(
+        title: String,
+        badge: String? = null,
+        actions: List<HeaderAction> = emptyList()
+    ) {
+        topHeaderBar.removeAllViews()
+        val titleStack = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleView = TextView(context).apply {
+            text = title
+            setTextColor(palette.textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        titleStack.addView(titleView)
+
+        if (!badge.isNullOrBlank()) {
+            val badgeView = TextView(context).apply {
+                text = badge
+                setTextColor(palette.onAccentContainer)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                background = panelRoundedDrawable(palette.accentContainer, 50f * density)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+            }
+            titleStack.addView(
+                badgeView,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = dp(8)
+                }
+            )
+        }
+        topHeaderBar.addView(titleStack, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        actions.forEach { act ->
+            topHeaderBar.addView(
+                makeActionChip(
+                    label = act.label,
+                    icon = act.icon,
+                    highlighted = act.highlighted,
+                    contentDesc = act.contentDesc,
+                    onClick = act.onClick
+                )
+            )
+        }
+    }
+
+    private data class HeaderAction(
+        val label: String?,
+        val icon: PanelIconKind?,
+        val highlighted: Boolean = false,
+        val contentDesc: String = label ?: "",
+        val onClick: () -> Unit
+    )
+
+    // =========================================================================
+    // 2. BOTTOM M3 NAVIGATION DOCK (48dp+ TOUCH TARGETS)
+    // =========================================================================
+
     private fun rebuildBottomBar() {
         bottomBar.removeAllViews()
-        bottomBar.addView(makeFooterTab("⌨", selected = false) {
-            callbacks.onSwitchPanel(PanelMode.NONE)
-        })
+        bottomBar.addView(
+            makeDockTab(
+                icon = PanelIconKind.KEYBOARD_BACK,
+                label = "Keys",
+                selected = false,
+                contentDesc = "Return to keyboard"
+            ) {
+                callbacks.onSwitchPanel(PanelMode.NONE)
+            }
+        )
 
         when (activePanel) {
             PanelMode.EMOJI,
             PanelMode.KAOMOJI_SYMBOLS,
             PanelMode.GIF -> {
-                bottomBar.addView(makeFooterTab("😊", selected = activePanel == PanelMode.EMOJI) {
-                    callbacks.onSwitchPanel(PanelMode.EMOJI)
-                })
-                bottomBar.addView(makeFooterTab("☺ Symbols", selected = activePanel == PanelMode.KAOMOJI_SYMBOLS) {
-                    callbacks.onSwitchPanel(PanelMode.KAOMOJI_SYMBOLS)
-                })
-                bottomBar.addView(makeFooterTab("GIF", selected = activePanel == PanelMode.GIF) {
-                    callbacks.onSwitchPanel(PanelMode.GIF)
-                })
-                bottomBar.addView(makeFooterTab("⌫", selected = false) {
-                    callbacks.onBackspaceKey()
-                })
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.EMOJI, "Emoji", activePanel == PanelMode.EMOJI, "Emoji panel") {
+                        callbacks.onSwitchPanel(PanelMode.EMOJI)
+                    }
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.SYMBOLS, "Symbols", activePanel == PanelMode.KAOMOJI_SYMBOLS, "Symbols panel") {
+                        callbacks.onSwitchPanel(PanelMode.KAOMOJI_SYMBOLS)
+                    }
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.GIF, "GIFs", activePanel == PanelMode.GIF, "Local GIFs panel") {
+                        callbacks.onSwitchPanel(PanelMode.GIF)
+                    }
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.BACKSPACE, null, false, "Backspace") {
+                        callbacks.onBackspaceKey()
+                    }
+                )
             }
 
             PanelMode.CLIPBOARD,
             PanelMode.SNIPPETS -> {
-                bottomBar.addView(makeFooterTab("Clipboard", selected = activePanel == PanelMode.CLIPBOARD) {
-                    callbacks.onSwitchPanel(PanelMode.CLIPBOARD)
-                })
-                bottomBar.addView(makeFooterTab("Snippets", selected = activePanel == PanelMode.SNIPPETS) {
-                    callbacks.onSwitchPanel(PanelMode.SNIPPETS)
-                })
-                bottomBar.addView(makeFooterTab("⚙ Manage", selected = false) {
-                    callbacks.onOpenSettingsProductivity()
-                })
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.CLIPBOARD, "Clipboard", activePanel == PanelMode.CLIPBOARD, "Clipboard panel") {
+                        callbacks.onSwitchPanel(PanelMode.CLIPBOARD)
+                    }
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.SNIPPETS, "Snippets", activePanel == PanelMode.SNIPPETS, "Snippets panel") {
+                        callbacks.onSwitchPanel(PanelMode.SNIPPETS)
+                    }
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.SETTINGS, "Manage", false, "Manage productivity in app") {
+                        callbacks.onOpenSettingsProductivity()
+                    }
+                )
             }
 
             PanelMode.MODES,
             PanelMode.AI_ASSISTANT -> {
-                bottomBar.addView(makeFooterTab("All Tools", selected = activePanel == PanelMode.MODES) {
-                    callbacks.onSwitchPanel(PanelMode.MODES)
-                })
-                bottomBar.addView(makeFooterTab("✨ AI", selected = activePanel == PanelMode.AI_ASSISTANT) {
-                    callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
-                })
-                bottomBar.addView(makeFooterTab("✍ Draw", selected = false) {
-                    callbacks.onSwitchPanel(PanelMode.HANDWRITING)
-                })
-                bottomBar.addView(makeFooterTab("Settings", selected = false) {
-                    callbacks.onOpenSettingsProductivity()
-                })
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.HUB, "All Tools", activePanel == PanelMode.MODES, "All keyboard tools") {
+                        callbacks.onSwitchPanel(PanelMode.MODES)
+                    }
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.AI_SPARKLE, "AI", activePanel == PanelMode.AI_ASSISTANT, "Offline AI Assistant") {
+                        callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
+                    }
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.DRAW, "Draw", false, "Handwriting pad") {
+                        callbacks.onSwitchPanel(PanelMode.HANDWRITING)
+                    }
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.SETTINGS, "Settings", false, "Open settings") {
+                        callbacks.onOpenSettingsProductivity()
+                    }
+                )
             }
 
             PanelMode.HANDWRITING -> {
+                val langLabel = if (handwritingLanguage == LanguageId.HINDI) "हिन्दी" else "English"
                 bottomBar.addView(
-                    makeFooterTab(
-                        if (handwritingLanguage == LanguageId.HINDI) "🌐 हिन्दी" else "🌐 English",
-                        selected = true
-                    ) {
+                    makeDockTab(PanelIconKind.GLOBE, langLabel, selected = true, contentDesc = "Switch handwriting language") {
                         handwritingLanguage = if (handwritingLanguage == LanguageId.HINDI) {
                             LanguageId.ENGLISH
                         } else {
                             LanguageId.HINDI
                         }
+                        handwritingCanvas?.setLanguage(handwritingLanguage)
                         handwritingCanvas?.clear()
                         handwritingCandidates = emptyList()
                         rebuildHandwritingSuggestionStrip()
                         rebuildBottomBar()
                     }
                 )
-                bottomBar.addView(makeFooterTab("Clear", selected = false) {
-                    handwritingCanvas?.clear()
-                    handwritingCandidates = emptyList()
-                    rebuildHandwritingSuggestionStrip()
-                })
-                bottomBar.addView(makeFooterTab("Space", selected = false) {
-                    val top = handwritingCandidates.firstOrNull()
-                    if (top != null) {
-                        callbacks.onCommitHandwritingCandidate("$top ")
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.CLEAR, "Clear", false, "Clear canvas") {
                         handwritingCanvas?.clear()
                         handwritingCandidates = emptyList()
                         rebuildHandwritingSuggestionStrip()
-                    } else {
-                        callbacks.onInsertText(" ")
                     }
-                })
-                bottomBar.addView(makeFooterTab("⌫", selected = false) {
-                    if (handwritingCanvas?.hasStrokes() == true) {
-                        handwritingCanvas?.clear()
-                        handwritingCandidates = emptyList()
-                        rebuildHandwritingSuggestionStrip()
-                    } else {
-                        callbacks.onBackspaceKey()
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.SPACE_BAR, "Space", false, "Insert space or commit candidate") {
+                        val top = handwritingCandidates.firstOrNull()
+                        if (top != null) {
+                            callbacks.onCommitHandwritingCandidate("$top ")
+                            handwritingCanvas?.clear()
+                            handwritingCandidates = emptyList()
+                            rebuildHandwritingSuggestionStrip()
+                        } else {
+                            callbacks.onInsertText(" ")
+                        }
                     }
-                })
+                )
+                bottomBar.addView(
+                    makeDockTab(PanelIconKind.BACKSPACE, null, false, "Clear stroke or backspace") {
+                        if (handwritingCanvas?.hasStrokes() == true) {
+                            handwritingCanvas?.clear()
+                            handwritingCandidates = emptyList()
+                            rebuildHandwritingSuggestionStrip()
+                        } else {
+                            callbacks.onBackspaceKey()
+                        }
+                    }
+                )
             }
 
             PanelMode.NONE -> Unit
         }
     }
 
-    private fun renderHandwritingPanel() {
-        handwritingCandidateStrip.visibility = View.VISIBLE
-        rebuildHandwritingSuggestionStrip()
-        val canvas = handwritingCanvas ?: HandwritingCanvasView(context) { strokes ->
-            callbacks.onHandwritingStrokesChanged(strokes, handwritingLanguage)
-        }.also {
-            handwritingCanvas = it
-            val bottomIdx = indexOfChild(bottomBar).coerceAtLeast(1)
-            addView(it, bottomIdx, LayoutParams(LayoutParams.MATCH_PARENT, dp(200)))
-        }
-        canvas.applyTheme(theme)
-    }
+    private fun makeDockTab(
+        icon: PanelIconKind,
+        label: String?,
+        selected: Boolean,
+        contentDesc: String,
+        onClick: () -> Unit
+    ): LinearLayout {
+        val fgColor = if (selected) palette.onAccentContainer else palette.textSecondary
+        val pillBg = if (selected) palette.accentContainer else 0x00000000
 
-    private fun rebuildHandwritingSuggestionStrip() {
-        handwritingCandidateStrip.removeAllViews()
-        if (handwritingCandidates.isEmpty()) {
-            val hint = TextView(context).apply {
-                text = if (handwritingLanguage == LanguageId.HINDI) {
-                    "चित्र / अक्षर लिखें (जैसे: न, क, म, नही) — ऊपर सुझाव दिखेंगे"
-                } else {
-                    "Draw letters or short words below (English) — suggestions appear here"
-                }
-                setTextColor(theme.functionalKeyTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                gravity = Gravity.CENTER
-            }
-            handwritingCandidateStrip.addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            return
-        }
-        handwritingCandidates.take(5).forEachIndexed { idx, word ->
-            val chip = TextView(context).apply {
-                text = word
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (idx == 0) theme.accentColor else theme.keyTextColor)
-                background = roundedBox(
-                    if (idx == 0) theme.keyPressedColor else theme.functionalKeyBackgroundColor,
-                    cornerDp = 12f
-                )
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                setOnClickListener {
-                    callbacks.onCommitHandwritingCandidate(word)
-                    handwritingCanvas?.clear()
-                    handwritingCandidates = emptyList()
-                    rebuildHandwritingSuggestionStrip()
-                }
-            }
-            handwritingCandidateStrip.addView(
-                chip,
-                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
-                    setMargins(dp(2), 0, dp(2), 0)
-                }
-            )
-        }
-    }
-
-    private fun makeFooterTab(label: String, selected: Boolean, onClick: () -> Unit): LinearLayout {
         return LinearLayout(context).apply {
-            orientation = VERTICAL
+            orientation = HORIZONTAL
             gravity = Gravity.CENTER
-            val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
-            layoutParams = lp
+            contentDescription = contentDesc
+            minimumHeight = dp(44)
+            background = panelRippleDrawable(
+                fillColor = pillBg,
+                rippleColor = palette.ripple,
+                cornerPx = 22f * density
+            )
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             setOnClickListener { onClick() }
 
-            val txt = TextView(context).apply {
-                text = label
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setTextColor(if (selected) theme.keyTextColor else theme.functionalKeyTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            val iconView = ImageView(context).apply {
+                setImageDrawable(PanelVectorIconDrawable(icon, fgColor, dp(19)))
             }
-            addView(txt, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(iconView, LayoutParams(dp(20), dp(20)))
 
-            val indicator = View(context).apply {
-                setBackgroundColor(if (selected) theme.accentColor else Color.TRANSPARENT)
+            if (!label.isNullOrBlank()) {
+                val txt = TextView(context).apply {
+                    text = label
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(fgColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setPadding(dp(5), 0, 0, 0)
+                }
+                addView(txt)
             }
-            addView(indicator, LayoutParams(dp(28), dp(3)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            })
+
+            layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            }
         }
     }
 
+    // =========================================================================
+    // 3. PANEL CONTENT IMPLEMENTATIONS
+    // =========================================================================
+
     private fun renderEmojiPanel() {
-        val catRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        val catName = selectedEmojiCategory?.label ?: "Recent & Popular"
+        setHeader(
+            title = "Emoji",
+            badge = if (inlineSearchActive || searchQuery.isNotBlank()) "Filtered" else catName,
+            actions = listOf(
+                HeaderAction(
+                    label = if (inlineSearchActive) "Done" else "Search",
+                    icon = PanelIconKind.SEARCH,
+                    highlighted = inlineSearchActive
+                ) {
+                    callbacks.onToggleInlineSearch(!inlineSearchActive)
+                }
+            )
+        )
+
+        // Category selector pill strip
+        val catRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
         catRow.addView(
-            makeTabChip(
-                if (inlineSearchActive) "Close" else "🔍 Search",
-                selected = inlineSearchActive
-            ) {
-                callbacks.onToggleInlineSearch(!inlineSearchActive)
+            makeCategoryPill("🕒", "Recent", selected = selectedEmojiCategory == null && !inlineSearchActive) {
+                selectedEmojiCategory = null
+                renderCurrentPanel()
             }
         )
-        catRow.addView(makeCategoryIconChip("🕒", selected = selectedEmojiCategory == null && !inlineSearchActive) {
-            selectedEmojiCategory = null
-            renderCurrentPanel()
-        })
         EmojiCategory.entries.forEach { cat ->
-            val icon = categoryIconFor(cat)
-            catRow.addView(makeCategoryIconChip(icon, selected = selectedEmojiCategory == cat && !inlineSearchActive) {
-                selectedEmojiCategory = cat
-                renderCurrentPanel()
-            })
+            val icon = EmojiCatalog.byCategory(cat).firstOrNull()?.glyph ?: cat.label.take(2)
+            catRow.addView(
+                makeCategoryPill(icon, cat.label, selected = selectedEmojiCategory == cat && !inlineSearchActive) {
+                    selectedEmojiCategory = cat
+                    renderCurrentPanel()
+                }
+            )
         }
         val catScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -493,9 +648,15 @@ class ProductivityPanelHost(
         contentColumn.addView(catScroll)
 
         if (inlineSearchActive || searchQuery.isNotBlank()) {
-            val matches = EmojiCatalog.search(searchQuery, limit = 49).map { it.glyph }
+            val matches = EmojiCatalog.search(searchQuery, limit = 55).map { it.glyph }
             if (matches.isEmpty()) {
-                contentColumn.addView(makeInfoText("No matching emojis for \"$searchQuery\""))
+                contentColumn.addView(
+                    makeEmptyStateCard(
+                        icon = PanelIconKind.SEARCH,
+                        title = "No matching emojis",
+                        subtitle = "Try another keyword for \"$searchQuery\"."
+                    )
+                )
             } else {
                 addEmojiGrid(matches)
             }
@@ -506,40 +667,51 @@ class ProductivityPanelHost(
         if (cat == null) {
             if (recentEmojis.isNotEmpty()) {
                 contentColumn.addView(makeSectionLabel("Recent"))
-                addEmojiGrid(recentEmojis.take(14))
+                addEmojiGrid(recentEmojis.take(if (isWideViewport()) 22 else 14))
             }
             if (frequentEmojis.isNotEmpty()) {
-                contentColumn.addView(makeSectionLabel("Frequent"))
-                addEmojiGrid(frequentEmojis.take(14))
+                contentColumn.addView(makeSectionLabel("Frequently Used"))
+                addEmojiGrid(frequentEmojis.take(if (isWideViewport()) 22 else 14))
             }
             if (recentEmojis.isEmpty() && frequentEmojis.isEmpty()) {
                 contentColumn.addView(makeSectionLabel("Popular"))
-                addEmojiGrid(EmojiCatalog.all.take(28).map { it.glyph })
+                addEmojiGrid(EmojiCatalog.all.take(if (isWideViewport()) 33 else 28).map { it.glyph })
             }
         } else {
-            contentColumn.addView(makeSectionLabel(cat.label))
             addEmojiGrid(EmojiCatalog.byCategory(cat).map { it.glyph })
         }
     }
 
-    private fun categoryIconFor(cat: EmojiCategory): String {
-        val first = EmojiCatalog.byCategory(cat).firstOrNull()?.glyph
-        return first ?: cat.label.take(2)
-    }
-
-    private fun makeCategoryIconChip(icon: String, selected: Boolean, onClick: () -> Unit): TextView {
+    private fun makeCategoryPill(
+        glyph: String,
+        contentDesc: String,
+        selected: Boolean,
+        onClick: () -> Unit
+    ): TextView {
         return TextView(context).apply {
-            text = icon
+            text = glyph
+            contentDescription = contentDesc
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            background = if (selected) roundedBox(theme.accentColor, cornerDp = 14f) else null
-            setPadding(dp(9), dp(5), dp(9), dp(5))
+            minWidth = dp(44)
+            minHeight = dp(40)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            background = panelRippleDrawable(
+                fillColor = if (selected) palette.accentContainer else palette.containerLow,
+                rippleColor = palette.ripple,
+                cornerPx = 14f * density,
+                strokeColor = if (selected) palette.accent else null,
+                strokeWidthPx = if (selected) dp(1) else 0
+            )
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            val lp = MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            layoutParams = lp
             setOnClickListener { onClick() }
         }
     }
 
     private fun addEmojiGrid(emojis: List<String>) {
-        val cols = 7
+        val cols = if (isWideViewport()) 11 else 7
         var idx = 0
         while (idx < emojis.size) {
             val row = LinearLayout(context).apply { orientation = HORIZONTAL }
@@ -549,7 +721,9 @@ class ProductivityPanelHost(
                     val btn = TextView(context).apply {
                         text = item
                         gravity = Gravity.CENTER
+                        minHeight = dp(44)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
+                        background = panelRippleDrawable(0x00000000, palette.ripple, 12f * density)
                         setPadding(dp(2), dp(6), dp(2), dp(6))
                         setOnClickListener { callbacks.onInsertEmoji(item) }
                     }
@@ -564,12 +738,22 @@ class ProductivityPanelHost(
     }
 
     private fun renderKaomojiPanel() {
-        val tabs = LinearLayout(context).apply { orientation = HORIZONTAL }
+        setHeader(
+            title = "Symbols & Kaomoji",
+            badge = selectedSymbolGroup.label
+        )
+
+        val tabs = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
         SymbolGroup.entries.forEach { grp ->
-            tabs.addView(makeTabChip(grp.label, selected = selectedSymbolGroup == grp) {
-                selectedSymbolGroup = grp
-                renderCurrentPanel()
-            })
+            tabs.addView(
+                makeTabChip(grp.label, selected = selectedSymbolGroup == grp) {
+                    selectedSymbolGroup = grp
+                    renderCurrentPanel()
+                }
+            )
         }
         val scroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -578,7 +762,12 @@ class ProductivityPanelHost(
         contentColumn.addView(scroll)
 
         val items = KaomojiAndSymbolsCatalog.itemsByGroup[selectedSymbolGroup].orEmpty()
-        val cols = if (selectedSymbolGroup == SymbolGroup.KAOMOJI) 3 else 6
+        val cols = when {
+            selectedSymbolGroup == SymbolGroup.KAOMOJI && isWideViewport() -> 4
+            selectedSymbolGroup == SymbolGroup.KAOMOJI -> 3
+            isWideViewport() -> 8
+            else -> 6
+        }
         var idx = 0
         while (idx < items.size) {
             val row = LinearLayout(context).apply { orientation = HORIZONTAL }
@@ -586,9 +775,12 @@ class ProductivityPanelHost(
                 val glyph = items.getOrNull(idx + c)
                 if (glyph != null) {
                     val cell = makeKeyTile(glyph) { callbacks.onInsertText(glyph) }
-                    row.addView(cell, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                        setMargins(dp(3), dp(3), dp(3), dp(3))
-                    })
+                    row.addView(
+                        cell,
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            setMargins(dp(3), dp(3), dp(3), dp(3))
+                        }
+                    )
                 } else {
                     row.addView(View(context), LayoutParams(0, 1, 1f))
                 }
@@ -599,82 +791,171 @@ class ProductivityPanelHost(
     }
 
     private fun renderClipboardPanel() {
-        val topBar = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(4))
-        }
-        topBar.addView(
-            makeSectionLabel("Clipboard History").apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTextColor(theme.keyTextColor)
-            },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        setHeader(
+            title = "Clipboard Vault",
+            badge = if (isClipboardPaused) "Paused" else "${clipboardItems.size}",
+            actions = listOf(
+                HeaderAction(
+                    label = if (inlineSearchActive) "Done" else "Search",
+                    icon = PanelIconKind.SEARCH,
+                    highlighted = inlineSearchActive
+                ) {
+                    callbacks.onToggleInlineSearch(!inlineSearchActive)
+                },
+                HeaderAction(
+                    label = "Clear",
+                    icon = PanelIconKind.DELETE,
+                    highlighted = false
+                ) {
+                    callbacks.onClearUnpinnedClipboard()
+                }
+            )
         )
-        topBar.addView(makeTabChip(if (inlineSearchActive) "Close" else "🔍 Search", inlineSearchActive) {
-            callbacks.onToggleInlineSearch(!inlineSearchActive)
-        })
-        topBar.addView(makeTabChip("Clear", false) {
-            callbacks.onClearUnpinnedClipboard()
-        })
-        contentColumn.addView(topBar)
 
         if (isClipboardPaused) {
-            contentColumn.addView(makeBannerCard("🕶 Clipboard capture is paused in Incognito or Password mode."))
+            contentColumn.addView(
+                makeBannerCard(
+                    icon = PanelIconKind.INCOGNITO,
+                    textValue = "Clipboard capture is paused while Incognito or Password protection is active."
+                )
+            )
         }
 
         if (clipboardItems.isEmpty()) {
-            contentColumn.addView(makeBannerCard("No clipboard entries yet. Text copied while FastKeyboard is active appears here."))
+            contentColumn.addView(
+                makeEmptyStateCard(
+                    icon = PanelIconKind.CLIPBOARD,
+                    title = if (searchQuery.isNotBlank()) "No matching clips" else "Clipboard vault is empty",
+                    subtitle = if (searchQuery.isNotBlank()) {
+                        "No entries match \"$searchQuery\"."
+                    } else {
+                        "Text copied while FastKeyboard is active appears here for instant 1-tap pasting."
+                    }
+                )
+            )
             return
         }
 
-        clipboardItems.forEach { item ->
-            val card = LinearLayout(context).apply {
-                orientation = VERTICAL
-                background = roundedBox(theme.keyBackgroundColor, cornerDp = 12f)
-                setPadding(dp(12), dp(10), dp(12), dp(8))
+        val pinned = clipboardItems.filter { it.isPinned }
+        val recent = clipboardItems.filterNot { it.isPinned }
+
+        if (pinned.isNotEmpty()) {
+            contentColumn.addView(makeSectionLabel("Pinned"))
+            addClipboardGrid(pinned)
+        }
+        if (recent.isNotEmpty()) {
+            if (pinned.isNotEmpty()) {
+                contentColumn.addView(makeSectionLabel("Recent"))
             }
+            addClipboardGrid(recent)
+        }
+
+        if (hasMoreClipboard) {
+            contentColumn.addView(
+                makeTabChip("Load More Clips", selected = false) {
+                    callbacks.onLoadMoreClipboard()
+                }.apply {
+                    layoutParams = MarginLayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        setMargins(dp(2), dp(6), dp(2), dp(4))
+                    }
+                }
+            )
+        }
+    }
+
+    private fun addClipboardGrid(items: List<ClipboardItem>) {
+        val cols = if (isWideViewport()) 2 else 1
+        var idx = 0
+        while (idx < items.size) {
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (c in 0 until cols) {
+                val item = items.getOrNull(idx + c)
+                if (item != null) {
+                    row.addView(
+                        makeClipboardCard(item),
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            setMargins(dp(3), dp(4), dp(3), dp(4))
+                        }
+                    )
+                } else {
+                    row.addView(View(context), LayoutParams(0, 1, 1f))
+                }
+            }
+            contentColumn.addView(row)
+            idx += cols
+        }
+    }
+
+    private fun makeClipboardCard(item: ClipboardItem): LinearLayout {
+        val cardFill = if (item.isPinned) palette.accentContainer else palette.containerHigh
+        val cardTextColor = if (item.isPinned) palette.onAccentContainer else palette.textPrimary
+        val subTextColor = if (item.isPinned) palette.onAccentContainer else palette.textSecondary
+
+        return LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = panelRippleDrawable(
+                fillColor = cardFill,
+                rippleColor = palette.ripple,
+                cornerPx = 16f * density,
+                strokeColor = if (item.isPinned) palette.accent else palette.hairline,
+                strokeWidthPx = dp(1)
+            )
+            setPadding(dp(12), dp(10), dp(10), dp(8))
+            setOnClickListener { callbacks.onPasteClipboard(item) }
+
             val textView = TextView(context).apply {
-                text = if (item.isPinned) "📌  ${item.content}" else item.content
+                text = item.content
                 maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END
-                setTextColor(theme.keyTextColor)
+                setTextColor(cardTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setOnClickListener { callbacks.onPasteClipboard(item) }
             }
-            card.addView(textView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(textView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            val footerRow = LinearLayout(context).apply {
+            val footer = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(6), 0, 0)
             }
-            footerRow.addView(makeSmallButton("Paste") { callbacks.onPasteClipboard(item) })
-            footerRow.addView(makeSmallButton(if (item.isPinned) "Unpin" else "Pin") {
-                callbacks.onTogglePinClipboard(item)
-            })
-            footerRow.addView(View(context), LayoutParams(0, 1, 1f))
-            footerRow.addView(makeSmallButton("Delete") { callbacks.onDeleteClipboard(item.id) })
-            card.addView(footerRow)
+            val metaText = TextView(context).apply {
+                val kb = (item.sizeBytes / 1024L).coerceAtLeast(1L)
+                text = if (item.isPinned) "Pinned • $kb KB" else "$kb KB • Tap to paste"
+                setTextColor(subTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            }
+            footer.addView(metaText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
-            contentColumn.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(2), dp(4), dp(2), dp(4))
-            })
-        }
-
-        if (hasMoreClipboard) {
-            contentColumn.addView(makeTabChip("Load More Clips", false) { callbacks.onLoadMoreClipboard() })
+            footer.addView(
+                makeIconButton(
+                    icon = PanelIconKind.PIN,
+                    tint = if (item.isPinned) palette.accent else palette.textSecondary,
+                    contentDesc = if (item.isPinned) "Unpin clip" else "Pin clip"
+                ) { callbacks.onTogglePinClipboard(item) }
+            )
+            footer.addView(
+                makeIconButton(
+                    icon = PanelIconKind.DELETE,
+                    tint = palette.textSecondary,
+                    contentDesc = "Delete clip"
+                ) { callbacks.onDeleteClipboard(item.id) }
+            )
+            addView(footer)
         }
     }
 
     private fun renderSnippetsPanel() {
-        val addCard = makeKeyTile("+ Add Snippets, Shortcuts & Quick Info") {
-            callbacks.onOpenSettingsProductivity()
-        }
-        addCard.background = roundedBox(theme.functionalKeyBackgroundColor, cornerDp = 12f)
-        contentColumn.addView(addCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            setMargins(dp(2), dp(3), dp(2), dp(6))
-        })
+        setHeader(
+            title = "Snippets & Quick Info",
+            actions = listOf(
+                HeaderAction(
+                    label = "Manage",
+                    icon = PanelIconKind.SETTINGS,
+                    highlighted = true
+                ) {
+                    callbacks.onOpenSettingsProductivity()
+                }
+            )
+        )
 
         val now = ZonedDateTime.now()
         val formattedDate = runCatching { now.format(DateTimeFormatter.ofPattern(datePreset.pattern)) }
@@ -687,185 +968,327 @@ class ProductivityPanelHost(
 
         contentColumn.addView(makeSectionLabel("Date & Time"))
         val dtRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        dtRow.addView(makeKeyTile(formattedDate) { callbacks.onInsertText(formattedDate) },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-        dtRow.addView(makeKeyTile(formattedTime) { callbacks.onInsertText(formattedTime) },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-        dtRow.addView(makeKeyTile("Date+Time") { callbacks.onInsertText(formattedDateTime) },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        dtRow.addView(
+            makeKeyTile(formattedDate) { callbacks.onInsertText(formattedDate) },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        )
+        dtRow.addView(
+            makeKeyTile(formattedTime) { callbacks.onInsertText(formattedTime) },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        )
+        dtRow.addView(
+            makeKeyTile("Date+Time") { callbacks.onInsertText(formattedDateTime) },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        )
         contentColumn.addView(dtRow)
 
         if (quickContacts.isNotEmpty()) {
             contentColumn.addView(makeSectionLabel("Quick Email & Phone"))
             quickContacts.forEach { contact ->
-                val row = makeKeyTile("${contact.label}: ${contact.value}") {
-                    callbacks.onInsertText(contact.value)
-                }
-                contentColumn.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(dp(2), dp(3), dp(2), dp(3))
-                })
+                val card = makeTwoLineInsertCard(
+                    title = contact.label,
+                    body = contact.value,
+                    badge = contact.entryType.name
+                ) { callbacks.onInsertText(contact.value) }
+                contentColumn.addView(
+                    card,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        setMargins(dp(2), dp(3), dp(2), dp(3))
+                    }
+                )
             }
         }
 
         contentColumn.addView(makeSectionLabel("Snippets"))
         if (snippets.isEmpty()) {
-            contentColumn.addView(makeInfoText("No snippets saved yet. Tap '+ Add Snippets' above to create reusable text."))
+            contentColumn.addView(
+                makeEmptyStateCard(
+                    icon = PanelIconKind.SNIPPETS,
+                    title = "No snippets saved yet",
+                    subtitle = "Tap Manage above to create reusable templates and shortcuts."
+                )
+            )
         } else {
-            snippets.forEach { snippet ->
-                val tile = makeKeyTile("${snippet.title} — ${snippet.content}") {
-                    callbacks.onInsertText(snippet.content)
+            val cols = if (isWideViewport()) 2 else 1
+            var idx = 0
+            while (idx < snippets.size) {
+                val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+                for (c in 0 until cols) {
+                    val sn = snippets.getOrNull(idx + c)
+                    if (sn != null) {
+                        row.addView(
+                            makeTwoLineInsertCard(sn.title, sn.content, sn.category) {
+                                callbacks.onInsertText(sn.content)
+                            },
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                                setMargins(dp(3), dp(3), dp(3), dp(3))
+                            }
+                        )
+                    } else {
+                        row.addView(View(context), LayoutParams(0, 1, 1f))
+                    }
                 }
-                contentColumn.addView(tile, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(dp(2), dp(3), dp(2), dp(3))
-                })
+                contentColumn.addView(row)
+                idx += cols
             }
         }
     }
 
     private fun renderGifPanel() {
-        contentColumn.addView(
-            makeBannerCard("Offline GIF Vault: Only local GIFs imported by you are stored (no online GIF search).")
-        )
-        if (!supportsGifContent) {
-            contentColumn.addView(
-                makeInfoText("Note: Current text box does not advertise image/gif insertion.")
+        setHeader(
+            title = "Local GIF Vault",
+            badge = "${localGifs.size}",
+            actions = listOf(
+                HeaderAction(
+                    label = "Import",
+                    icon = PanelIconKind.GIF,
+                    highlighted = true
+                ) {
+                    callbacks.onOpenSettingsProductivity()
+                }
             )
-        }
-        contentColumn.addView(
-            makeKeyTile("+ Import / Manage Local GIFs") { callbacks.onOpenSettingsProductivity() },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(2), dp(4), dp(2), dp(6))
-            }
         )
 
+        if (!supportsGifContent) {
+            contentColumn.addView(
+                makeBannerCard(
+                    icon = PanelIconKind.GIF,
+                    textValue = "Note: Current text field does not advertise image/gif insertion."
+                )
+            )
+        }
+
         if (localGifs.isEmpty()) {
-            contentColumn.addView(makeInfoText("No local GIFs imported yet."))
+            contentColumn.addView(
+                makeEmptyStateCard(
+                    icon = PanelIconKind.GIF,
+                    title = "No local GIFs imported",
+                    subtitle = "FastKeyboard stays 100% offline. Tap Import to add local .gif files from your device."
+                )
+            )
             return
         }
 
-        localGifs.forEach { gif ->
-            val kb = (gif.sizeBytes / 1024L).coerceAtLeast(1L)
-            val tile = makeKeyTile("🎞  ${gif.displayName} ($kb KB)") {
-                callbacks.onSendGif(gif)
+        val cols = if (isWideViewport()) 3 else 2
+        var idx = 0
+        while (idx < localGifs.size) {
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (c in 0 until cols) {
+                val gif = localGifs.getOrNull(idx + c)
+                if (gif != null) {
+                    val kb = (gif.sizeBytes / 1024L).coerceAtLeast(1L)
+                    row.addView(
+                        makeTwoLineInsertCard(
+                            title = gif.displayName,
+                            body = "$kb KB • Tap to send",
+                            badge = "GIF"
+                        ) { callbacks.onSendGif(gif) },
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            setMargins(dp(3), dp(3), dp(3), dp(3))
+                        }
+                    )
+                } else {
+                    row.addView(View(context), LayoutParams(0, 1, 1f))
+                }
             }
-            contentColumn.addView(tile, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(2), dp(3), dp(2), dp(3))
-            })
+            contentColumn.addView(row)
+            idx += cols
         }
     }
 
     private fun renderAiAssistantPanel() {
         val state = aiPanelState
-        contentColumn.addView(
-            makeSectionLabel(if (state.isFromSelection) "Selected Text" else "Text Before Cursor")
+        setHeader(
+            title = "Offline AI Assistant",
+            badge = "${state.sourceLangCode.uppercase()} → ${state.targetLangCode.uppercase()}",
+            actions = listOf(
+                HeaderAction(
+                    label = "Swap",
+                    icon = PanelIconKind.TRANSLATE,
+                    highlighted = false
+                ) { callbacks.onSwapTranslationLanguages() },
+                HeaderAction(
+                    label = "Models",
+                    icon = PanelIconKind.SETTINGS,
+                    highlighted = false
+                ) { callbacks.onOpenModelManager() }
+            )
         )
+
         val preview = if (state.sourceText.isBlank()) {
-            "(Type or select text in the app to check grammar, rewrite, summarize, or translate offline)"
+            "Type or select text in the app to check grammar, rewrite, summarize, or translate offline."
         } else {
             state.sourceText
         }
-        contentColumn.addView(makeBannerCard(preview))
+        contentColumn.addView(
+            makeBannerCard(
+                icon = PanelIconKind.AI_SPARKLE,
+                textValue = "${if (state.isFromSelection) "Selection" else "Draft"}: $preview"
+            )
+        )
 
         val actionRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        actionRow.addView(makeKeyTile("Grammar") { callbacks.onRunAiGrammar() },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
-        actionRow.addView(makeKeyTile("Rewrite") { callbacks.onRunAiSentenceCorrection() },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
-        actionRow.addView(makeKeyTile("Summarize") { callbacks.onRunAiSummarize() },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
-        actionRow.addView(makeKeyTile("${state.sourceLangCode.uppercase()}→${state.targetLangCode.uppercase()}") {
-            callbacks.onRunAiTranslate()
-        }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
+        actionRow.addView(
+            makeKeyTile("Grammar") { callbacks.onRunAiGrammar() },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) }
+        )
+        actionRow.addView(
+            makeKeyTile("Rewrite") { callbacks.onRunAiSentenceCorrection() },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) }
+        )
+        actionRow.addView(
+            makeKeyTile("Summarize") { callbacks.onRunAiSummarize() },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) }
+        )
+        actionRow.addView(
+            makeKeyTile("Translate") { callbacks.onRunAiTranslate() },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) }
+        )
         contentColumn.addView(actionRow)
 
-        val utilRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        utilRow.addView(makeTabChip("Swap ${state.sourceLangCode.uppercase()}↔${state.targetLangCode.uppercase()}", false) {
-            callbacks.onSwapTranslationLanguages()
-        })
-        utilRow.addView(makeTabChip("Model Manager", false) {
-            callbacks.onOpenModelManager()
-        })
-        contentColumn.addView(utilRow)
-
         if (state.isLoading) {
-            contentColumn.addView(makeBannerCard("Running offline AI analysis..."))
+            contentColumn.addView(
+                makeBannerCard(icon = PanelIconKind.AI_SPARKLE, textValue = "Running offline AI analysis...")
+            )
             return
         }
 
         val unavailable = state.unavailableMessage
         if (unavailable != null) {
-            contentColumn.addView(makeBannerCard(unavailable))
+            contentColumn.addView(makeBannerCard(icon = PanelIconKind.AI_SPARKLE, textValue = unavailable))
             if (state.showOpenModelManager) {
-                contentColumn.addView(makeTabChip("Open Model Manager", true) {
-                    callbacks.onOpenModelManager()
-                })
+                contentColumn.addView(
+                    makeTabChip("Open Model Manager", selected = true) { callbacks.onOpenModelManager() }
+                )
             }
             return
         }
 
         val result = state.resultText
         if (result != null) {
-            contentColumn.addView(makeSectionLabel(state.resultTitle ?: "Suggested Result"))
-            val resultBox = makeKeyTile(result) {}
-            resultBox.maxLines = 4
-            contentColumn.addView(resultBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(2), dp(3), dp(2), dp(4))
-            })
-            state.notes.take(3).forEach { note ->
-                contentColumn.addView(makeInfoText("• $note"))
+            val resultCard = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = panelRoundedDrawable(
+                    fillColor = palette.containerHigh,
+                    cornerPx = 16f * density,
+                    strokeColor = palette.accent,
+                    strokeWidthPx = dp(1)
+                )
+                setPadding(dp(12), dp(10), dp(12), dp(10))
             }
-            val confirmRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-            confirmRow.addView(makeTabChip("Accept & Replace", true) {
-                callbacks.onAcceptAiSuggestion(result, state.isFromSelection, state.sourceText.length)
-            })
-            confirmRow.addView(makeTabChip("Discard", false) {
-                callbacks.onDiscardAiSuggestion()
-            })
-            contentColumn.addView(confirmRow)
+            resultCard.addView(
+                TextView(context).apply {
+                    text = state.resultTitle ?: "Suggested Result"
+                    setTextColor(palette.accent)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+            )
+            resultCard.addView(
+                TextView(context).apply {
+                    text = result
+                    maxLines = 4
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(palette.textPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+            )
+            state.notes.take(3).forEach { note ->
+                resultCard.addView(
+                    TextView(context).apply {
+                        text = "• $note"
+                        setTextColor(palette.textSecondary)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    }
+                )
+            }
+            val confirmRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            confirmRow.addView(
+                makeTabChip("Accept & Replace", selected = true) {
+                    callbacks.onAcceptAiSuggestion(result, state.isFromSelection, state.sourceText.length)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(4), 0) }
+            )
+            confirmRow.addView(
+                makeTabChip("Discard", selected = false) {
+                    callbacks.onDiscardAiSuggestion()
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, 0, 0) }
+            )
+            resultCard.addView(confirmRow)
+            contentColumn.addView(
+                resultCard,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(dp(2), dp(4), dp(2), dp(4))
+                }
+            )
         }
     }
 
     private data class HubTile(
-        val icon: String,
+        val icon: PanelIconKind,
         val label: String,
         val active: Boolean = false,
         val onClick: () -> Unit
     )
 
     private fun renderHubAndModesPanel() {
-        contentColumn.addView(makeSectionLabel("FastKeyboard Feature Hub"))
+        setHeader(
+            title = "Feature Hub",
+            badge = advancedModes.formFactor.label,
+            actions = listOf(
+                HeaderAction(
+                    label = if (isIncognitoActive) "Incognito ON" else "Incognito",
+                    icon = PanelIconKind.INCOGNITO,
+                    highlighted = isIncognitoActive
+                ) { callbacks.onToggleIncognitoMode(!isIncognitoActive) },
+                HeaderAction(
+                    label = "Bar",
+                    icon = PanelIconKind.SETTINGS,
+                    highlighted = false
+                ) { callbacks.onOpenSettingsToolbar() }
+            )
+        )
+
         val tiles = listOf(
-            HubTile("🎨", "Themes") { callbacks.onOpenSettingsThemes() },
-            HubTile("✍", "Draw Write") { callbacks.onSwitchPanel(PanelMode.HANDWRITING) },
-            HubTile("📋", "Clipboard") { callbacks.onSwitchPanel(PanelMode.CLIPBOARD) },
-            HubTile("⚡", "Snippets") { callbacks.onSwitchPanel(PanelMode.SNIPPETS) },
-            HubTile("😊", "Emoji") { callbacks.onSwitchPanel(PanelMode.EMOJI) },
-            HubTile("🎞", "Add GIFs") { callbacks.onSwitchPanel(PanelMode.GIF) },
-            HubTile("文A", "Translate") {
+            HubTile(PanelIconKind.THEMES, "Themes") { callbacks.onOpenSettingsThemes() },
+            HubTile(PanelIconKind.DRAW, "Draw Write") { callbacks.onSwitchPanel(PanelMode.HANDWRITING) },
+            HubTile(PanelIconKind.CLIPBOARD, "Clipboard") { callbacks.onSwitchPanel(PanelMode.CLIPBOARD) },
+            HubTile(PanelIconKind.SNIPPETS, "Snippets") { callbacks.onSwitchPanel(PanelMode.SNIPPETS) },
+            HubTile(PanelIconKind.EMOJI, "Emoji") { callbacks.onSwitchPanel(PanelMode.EMOJI) },
+            HubTile(PanelIconKind.GIF, "GIF Vault") { callbacks.onSwitchPanel(PanelMode.GIF) },
+            HubTile(PanelIconKind.TRANSLATE, "Translate") {
                 callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
                 callbacks.onRunAiTranslate()
             },
-            HubTile("✨", "AI Tools") { callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT) },
-            HubTile("🎙", "Voice") { callbacks.onTriggerVoice() },
-            HubTile("🔢", "NumPad") { callbacks.onToggleNumberPad() },
-            HubTile("◀▶", if (advancedModes.cursorGestureEnabled) "Cursor ON" else "Cursor OFF", advancedModes.cursorGestureEnabled) {
+            HubTile(PanelIconKind.AI_SPARKLE, "AI Tools") { callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT) },
+            HubTile(PanelIconKind.VOICE_MIC, "Voice") { callbacks.onTriggerVoice() },
+            HubTile(PanelIconKind.NUMPAD, "NumPad") { callbacks.onToggleNumberPad() },
+            HubTile(PanelIconKind.CURSOR, if (advancedModes.cursorGestureEnabled) "Cursor ON" else "Cursor", advancedModes.cursorGestureEnabled) {
                 callbacks.onToggleCursorGesture(!advancedModes.cursorGestureEnabled)
             },
-            HubTile("🎮", if (advancedModes.gamingModeEnabled) "Gaming ON" else "Gaming", advancedModes.gamingModeEnabled) {
+            HubTile(PanelIconKind.GAMING, if (advancedModes.gamingModeEnabled) "Gaming ON" else "Gaming", advancedModes.gamingModeEnabled) {
                 callbacks.onToggleGamingMode(!advancedModes.gamingModeEnabled)
             }
         )
 
-        val cols = 4
+        val cols = if (isWideViewport()) 6 else 4
         var idx = 0
         while (idx < tiles.size) {
             val row = LinearLayout(context).apply { orientation = HORIZONTAL }
             for (c in 0 until cols) {
                 val tile = tiles.getOrNull(idx + c)
                 if (tile != null) {
-                    row.addView(makeHubGridTile(tile), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                        setMargins(dp(3), dp(4), dp(3), dp(4))
-                    })
+                    row.addView(
+                        makeHubGridTile(tile),
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            setMargins(dp(3), dp(4), dp(3), dp(4))
+                        }
+                    )
                 } else {
                     row.addView(View(context), LayoutParams(0, 1, 1f))
                 }
@@ -875,89 +1298,388 @@ class ProductivityPanelHost(
         }
 
         contentColumn.addView(makeSectionLabel("Layout Form Factor"))
-        val layoutScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
+        val layoutContainer = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            background = panelRoundedDrawable(palette.containerLow, 16f * density)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         val layoutRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         LayoutFormFactor.entries.forEach { factor ->
-            layoutRow.addView(makeTabChip(factor.label, selected = advancedModes.formFactor == factor) {
-                callbacks.onSetFormFactor(factor)
-            })
+            layoutRow.addView(
+                makeTabChip(factor.label, selected = advancedModes.formFactor == factor) {
+                    callbacks.onSetFormFactor(factor)
+                }
+            )
         }
-        layoutScroll.addView(layoutRow)
-        contentColumn.addView(layoutScroll)
+        val layoutScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(layoutRow)
+        }
+        layoutContainer.addView(layoutScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        contentColumn.addView(layoutContainer)
 
-        val quickCtrlRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        quickCtrlRow.addView(
+        val privacyRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        privacyRow.addView(
             makeTabChip("Customize Top Bar", selected = false) {
                 callbacks.onOpenSettingsToolbar()
-            }
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(4), 0) }
         )
-        quickCtrlRow.addView(
-            makeTabChip(if (isIncognitoActive) "🕶 Incognito: ON" else "🕶 Incognito", selected = isIncognitoActive) {
-                callbacks.onToggleIncognitoMode(!isIncognitoActive)
-            }
-        )
-        quickCtrlRow.addView(
-            makeTabChip("Privacy", selected = false) {
+        privacyRow.addView(
+            makeTabChip("Privacy & Data", selected = false) {
                 callbacks.onOpenSettingsPrivacy()
-            }
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(2), 0) }
         )
-        contentColumn.addView(quickCtrlRow)
+        contentColumn.addView(privacyRow)
     }
 
+    private fun renderHandwritingPanel() {
+        handwritingCandidateStrip.visibility = View.VISIBLE
+        rebuildHandwritingSuggestionStrip()
+        val canvasHeightDp = if (isCompactHeight()) 136 else 204
+        val canvas = handwritingCanvas ?: HandwritingCanvasView(context) { strokes ->
+            callbacks.onHandwritingStrokesChanged(strokes, handwritingLanguage)
+        }.also {
+            handwritingCanvas = it
+            val bottomIdx = indexOfChild(bottomDivider).coerceAtLeast(1)
+            addView(it, bottomIdx, LayoutParams(LayoutParams.MATCH_PARENT, dp(canvasHeightDp)))
+        }
+        val lp = canvas.layoutParams as? LayoutParams
+        if (lp != null && lp.height != dp(canvasHeightDp)) {
+            lp.height = dp(canvasHeightDp)
+            canvas.layoutParams = lp
+        }
+        canvas.setLanguage(handwritingLanguage)
+        canvas.applyTheme(theme)
+    }
+
+    private fun rebuildHandwritingSuggestionStrip() {
+        handwritingCandidateStrip.removeAllViews()
+        if (handwritingCandidates.isEmpty()) {
+            val hint = TextView(context).apply {
+                text = if (handwritingLanguage == LanguageId.HINDI) {
+                    "हिन्दी अक्षर लिखें — ऊपर सुझाव दिखेंगे"
+                } else {
+                    "Draw letters below — top matches appear here"
+                }
+                setTextColor(palette.textSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                gravity = Gravity.CENTER
+            }
+            handwritingCandidateStrip.addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            return
+        }
+        handwritingCandidates.take(5).forEachIndexed { idx, word ->
+            val isTop = idx == 0
+            val chip = TextView(context).apply {
+                text = word
+                gravity = Gravity.CENTER
+                minHeight = dp(40)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                typeface = if (isTop) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (isTop) palette.onAccent else palette.textPrimary)
+                background = panelRippleDrawable(
+                    fillColor = if (isTop) palette.accent else palette.containerHigh,
+                    rippleColor = palette.ripple,
+                    cornerPx = 14f * density
+                )
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                setOnClickListener {
+                    callbacks.onCommitHandwritingCandidate(word)
+                    handwritingCanvas?.clear()
+                    handwritingCandidates = emptyList()
+                    rebuildHandwritingSuggestionStrip()
+                }
+            }
+            handwritingCandidateStrip.addView(
+                chip,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(dp(3), dp(2), dp(3), dp(2))
+                }
+            )
+        }
+    }
+
+    // =========================================================================
+    // 4. REUSABLE M3 EXPRESSIVE PANEL PRIMITIVES
+    // =========================================================================
+
     private fun makeHubGridTile(tile: HubTile): LinearLayout {
+        val iconFill = if (tile.active) palette.accent else palette.containerHigh
+        val iconTint = if (tile.active) palette.onAccent else palette.textPrimary
+        val corner = if (tile.active) 18f else 14f
+
         return LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER
+            contentDescription = tile.label
+            minimumHeight = dp(64)
             setOnClickListener { tile.onClick() }
 
-            val iconBox = TextView(context).apply {
-                text = tile.icon
+            val iconBox = LinearLayout(context).apply {
                 gravity = Gravity.CENTER
-                setTextColor(theme.keyTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                background = roundedBox(
-                    if (tile.active) theme.accentColor else theme.keyBackgroundColor,
-                    cornerDp = 12f
+                background = panelRippleDrawable(
+                    fillColor = iconFill,
+                    rippleColor = palette.ripple,
+                    cornerPx = corner * density,
+                    strokeColor = if (!tile.active && palette.showBorders) palette.borderColor else null,
+                    strokeWidthPx = if (!tile.active && palette.showBorders) dp(1) else 0
                 )
+                val img = ImageView(context).apply {
+                    setImageDrawable(PanelVectorIconDrawable(tile.icon, iconTint, dp(22)))
+                }
+                addView(img, LayoutParams(dp(22), dp(22)))
             }
-            addView(iconBox, LayoutParams(dp(46), dp(42)))
+            addView(iconBox, LayoutParams(dp(52), dp(46)))
 
             val title = TextView(context).apply {
                 text = tile.label
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
-                setTextColor(if (tile.active) theme.keyTextColor else theme.functionalKeyTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setPadding(0, dp(3), 0, 0)
+                setTextColor(if (tile.active) palette.textPrimary else palette.textSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = if (tile.active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setPadding(0, dp(4), 0, 0)
             }
             addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
     }
 
-    private fun makeBannerCard(textValue: String): TextView {
-        return TextView(context).apply {
-            text = textValue
-            setTextColor(theme.functionalKeyTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            background = roundedBox(theme.functionalKeyBackgroundColor, cornerDp = 10f)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+    private fun makeTwoLineInsertCard(
+        title: String,
+        body: String,
+        badge: String?,
+        onClick: () -> Unit
+    ): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = VERTICAL
+            minimumHeight = dp(52)
+            background = panelRippleDrawable(
+                fillColor = palette.containerHigh,
+                rippleColor = palette.ripple,
+                cornerPx = 14f * density,
+                strokeColor = palette.hairline,
+                strokeWidthPx = dp(1)
+            )
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener { onClick() }
+
+            val topRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            topRow.addView(
+                TextView(context).apply {
+                    text = title
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(palette.textPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            if (!badge.isNullOrBlank()) {
+                topRow.addView(
+                    TextView(context).apply {
+                        text = badge
+                        setTextColor(palette.onAccentContainer)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        background = panelRoundedDrawable(palette.accentContainer, 50f * density)
+                        setPadding(dp(8), dp(2), dp(8), dp(2))
+                    }
+                )
+            }
+            addView(topRow)
+
+            addView(
+                TextView(context).apply {
+                    text = body
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(palette.textSecondary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(0, dp(3), 0, 0)
+                }
+            )
+        }
+    }
+
+    private fun makeBannerCard(icon: PanelIconKind, textValue: String): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = panelRoundedDrawable(
+                fillColor = palette.containerLow,
+                cornerPx = 14f * density,
+                strokeColor = palette.hairline,
+                strokeWidthPx = dp(1)
+            )
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             val lp = MarginLayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            lp.setMargins(dp(2), dp(2), dp(2), dp(4))
+            lp.setMargins(dp(2), dp(3), dp(2), dp(5))
+            layoutParams = lp
+
+            val img = ImageView(context).apply {
+                setImageDrawable(PanelVectorIconDrawable(icon, palette.accent, dp(18)))
+            }
+            addView(
+                img,
+                LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(10) }
+            )
+            addView(
+                TextView(context).apply {
+                    text = textValue
+                    setTextColor(palette.textSecondary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+        }
+    }
+
+    private fun makeEmptyStateCard(
+        icon: PanelIconKind,
+        title: String,
+        subtitle: String
+    ): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = panelRoundedDrawable(
+                fillColor = palette.containerLow,
+                cornerPx = 18f * density,
+                strokeColor = palette.hairline,
+                strokeWidthPx = dp(1)
+            )
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            val lp = MarginLayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(2), dp(6), dp(2), dp(6))
+            layoutParams = lp
+
+            val iconCircle = LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                background = panelRoundedDrawable(palette.accentContainer, 24f * density)
+                addView(
+                    ImageView(context).apply {
+                        setImageDrawable(PanelVectorIconDrawable(icon, palette.onAccentContainer, dp(22)))
+                    },
+                    LayoutParams(dp(22), dp(22))
+                )
+            }
+            addView(iconCircle, LayoutParams(dp(44), dp(44)))
+
+            addView(
+                TextView(context).apply {
+                    text = title
+                    gravity = Gravity.CENTER
+                    setTextColor(palette.textPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(0, dp(8), 0, dp(3))
+                }
+            )
+            addView(
+                TextView(context).apply {
+                    text = subtitle
+                    gravity = Gravity.CENTER
+                    setTextColor(palette.textSecondary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                }
+            )
+        }
+    }
+
+    private fun makeActionChip(
+        label: String?,
+        icon: PanelIconKind?,
+        highlighted: Boolean,
+        contentDesc: String = label ?: "",
+        onClick: () -> Unit
+    ): LinearLayout {
+        val fill = if (highlighted) palette.accentContainer else palette.container
+        val fg = if (highlighted) palette.onAccentContainer else palette.textPrimary
+        return LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            contentDescription = contentDesc
+            minimumHeight = dp(40)
+            minimumWidth = dp(44)
+            background = panelRippleDrawable(
+                fillColor = fill,
+                rippleColor = palette.ripple,
+                cornerPx = 20f * density,
+                strokeColor = if (highlighted) palette.accent else null,
+                strokeWidthPx = if (highlighted) dp(1) else 0
+            )
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener { onClick() }
+
+            if (icon != null) {
+                addView(
+                    ImageView(context).apply {
+                        setImageDrawable(PanelVectorIconDrawable(icon, fg, dp(16)))
+                    },
+                    LayoutParams(dp(16), dp(16))
+                )
+            }
+            if (!label.isNullOrBlank()) {
+                addView(
+                    TextView(context).apply {
+                        text = label
+                        setTextColor(fg)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        if (icon != null) setPadding(dp(5), 0, 0, 0)
+                    }
+                )
+            }
+            val lp = MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(4), 0, 0, 0)
             layoutParams = lp
         }
     }
 
+    private fun makeIconButton(
+        icon: PanelIconKind,
+        tint: Int,
+        contentDesc: String,
+        onClick: () -> Unit
+    ): LinearLayout {
+        return LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            contentDescription = contentDesc
+            background = panelRippleDrawable(palette.container, palette.ripple, 22f * density)
+            setOnClickListener { onClick() }
+            addView(
+                ImageView(context).apply {
+                    setImageDrawable(PanelVectorIconDrawable(icon, tint, dp(18)))
+                },
+                LayoutParams(dp(18), dp(18))
+            )
+            layoutParams = LayoutParams(dp(44), dp(44)).apply {
+                setMargins(dp(4), 0, 0, 0)
+            }
+        }
+    }
+
     private fun makeTabChip(label: String, selected: Boolean, onClick: () -> Unit): TextView {
+        val fill = if (selected) palette.accent else palette.container
+        val fg = if (selected) palette.onAccent else palette.textPrimary
         return TextView(context).apply {
             text = label
-            setTextColor(theme.keyTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = dp(42)
+            setTextColor(fg)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            background = roundedBox(if (selected) theme.accentColor else theme.functionalKeyBackgroundColor, cornerDp = 14f)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = panelRippleDrawable(fill, palette.ripple, 18f * density)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             val lp = MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
             lp.setMargins(dp(3), dp(2), dp(3), dp(2))
             layoutParams = lp
@@ -971,29 +1693,17 @@ class ProductivityPanelHost(
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
-            setTextColor(theme.keyTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = roundedBox(theme.keyBackgroundColor, cornerDp = 10f)
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            setOnClickListener { onClick() }
-        }
-    }
-
-    private fun makeSmallButton(label: String, onClick: () -> Unit): Button {
-        return Button(context).apply {
-            text = label
-            isAllCaps = false
-            setTextColor(theme.keyTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            background = roundedBox(theme.functionalKeyBackgroundColor, cornerDp = 8f)
-            minimumHeight = 0
-            minHeight = 0
-            minimumWidth = 0
-            minWidth = 0
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            val lp = MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-            lp.setMargins(dp(4), 0, 0, 0)
-            layoutParams = lp
+            minHeight = dp(48)
+            setTextColor(palette.textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = panelRippleDrawable(
+                fillColor = palette.containerHigh,
+                rippleColor = palette.ripple,
+                cornerPx = 14f * density,
+                strokeColor = if (palette.showBorders) palette.borderColor else palette.hairline,
+                strokeWidthPx = dp(1)
+            )
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { onClick() }
         }
     }
@@ -1002,28 +1712,9 @@ class ProductivityPanelHost(
         return TextView(context).apply {
             text = textValue
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(theme.functionalKeyTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(4), dp(6), dp(4), dp(3))
-        }
-    }
-
-    private fun makeInfoText(textValue: String): TextView {
-        return TextView(context).apply {
-            text = textValue
-            setTextColor(theme.functionalKeyTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-        }
-    }
-
-    private fun roundedBox(colorInt: Int, cornerDp: Float = theme.cornerRadiusDp): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(colorInt)
-            cornerRadius = cornerDp * density
-            if (theme.showKeyBorders) {
-                setStroke((1f * density).roundToInt(), theme.keyBorderColor)
-            }
+            setTextColor(palette.textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(dp(4), dp(8), dp(4), dp(4))
         }
     }
 

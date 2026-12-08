@@ -248,14 +248,14 @@ data class KeyboardThemeTokens(
             type = ThemeType.DARK,
             isBuiltIn = true,
             showKeyBorders = false,
-            backgroundColor = 0xFF0B0C0F.toInt(),
-            keyBackgroundColor = 0xFF23262D.toInt(),
-            functionalKeyBackgroundColor = 0xFF191C22.toInt(),
-            keyPressedColor = 0xFF343842.toInt(),
-            keyTextColor = 0xFFF3F4F6.toInt(),
-            functionalKeyTextColor = 0xFFB8BEC8.toInt(),
-            accentColor = 0xFF137E7A.toInt(),
-            keyBorderColor = 0x22FFFFFF
+            backgroundColor = 0xFF0E1116.toInt(),
+            keyBackgroundColor = 0xFF252A34.toInt(),
+            functionalKeyBackgroundColor = 0xFF1A1E26.toInt(),
+            keyPressedColor = 0xFF363D4B.toInt(),
+            keyTextColor = 0xFFF3F6FA.toInt(),
+            functionalKeyTextColor = 0xFFBCC4D2.toInt(),
+            accentColor = 0xFF0E7470.toInt(),
+            keyBorderColor = 0x26FFFFFF
         ).toTokens()
     }
 }
@@ -267,14 +267,14 @@ object BuiltInThemes {
         type = ThemeType.DARK,
         isBuiltIn = true,
         showKeyBorders = false,
-        backgroundColor = 0xFF0B0C0F.toInt(),
-        keyBackgroundColor = 0xFF23262D.toInt(),
-        functionalKeyBackgroundColor = 0xFF191C22.toInt(),
-        keyPressedColor = 0xFF343842.toInt(),
-        keyTextColor = 0xFFF3F4F6.toInt(),
-        functionalKeyTextColor = 0xFFB8BEC8.toInt(),
-        accentColor = 0xFF137E7A.toInt(),
-        keyBorderColor = 0x22FFFFFF
+        backgroundColor = 0xFF0E1116.toInt(),
+        keyBackgroundColor = 0xFF252A34.toInt(),
+        functionalKeyBackgroundColor = 0xFF1A1E26.toInt(),
+        keyPressedColor = 0xFF363D4B.toInt(),
+        keyTextColor = 0xFFF3F6FA.toInt(),
+        functionalKeyTextColor = 0xFFBCC4D2.toInt(),
+        accentColor = 0xFF0E7470.toInt(),
+        keyBorderColor = 0x26FFFFFF
     )
 
     val Light = ThemeConfig(
@@ -282,13 +282,14 @@ object BuiltInThemes {
         name = "Crisp Light",
         type = ThemeType.LIGHT,
         isBuiltIn = true,
-        backgroundColor = 0xFFE9EDF2.toInt(),
+        showKeyBorders = false,
+        backgroundColor = 0xFFECEFF4.toInt(),
         keyBackgroundColor = 0xFFFFFFFF.toInt(),
-        functionalKeyBackgroundColor = 0xFFD5DCE4.toInt(),
-        keyPressedColor = 0xFFC5D0DE.toInt(),
-        keyTextColor = 0xFF1A1F26.toInt(),
-        functionalKeyTextColor = 0xFF2D3642.toInt(),
-        accentColor = 0xFF2563EB.toInt(),
+        functionalKeyBackgroundColor = 0xFFD9E1EA.toInt(),
+        keyPressedColor = 0xFFC8D3E0.toInt(),
+        keyTextColor = 0xFF151A22.toInt(),
+        functionalKeyTextColor = 0xFF2B3544.toInt(),
+        accentColor = 0xFF0F6B66.toInt(),
         keyBorderColor = 0x26000000
     )
 
@@ -297,15 +298,15 @@ object BuiltInThemes {
         name = "Ocean Dusk",
         type = ThemeType.GRADIENT,
         isBuiltIn = true,
-        transparency = 0.25f,
-        backgroundColor = 0xFF0F2027.toInt(),
-        backgroundSecondaryColor = 0xFF2C5364.toInt(),
-        keyBackgroundColor = 0xFF1E3744.toInt(),
-        functionalKeyBackgroundColor = 0xFF152934.toInt(),
-        keyPressedColor = 0xFF326278.toInt(),
-        keyTextColor = 0xFFF1F7FA.toInt(),
-        functionalKeyTextColor = 0xFFBDE0EE.toInt(),
-        accentColor = 0xFF38BDF8.toInt(),
+        transparency = 0.22f,
+        backgroundColor = 0xFF0E1F2A.toInt(),
+        backgroundSecondaryColor = 0xFF214A5E.toInt(),
+        keyBackgroundColor = 0xFF1B3544.toInt(),
+        functionalKeyBackgroundColor = 0xFF132734.toInt(),
+        keyPressedColor = 0xFF2D5970.toInt(),
+        keyTextColor = 0xFFF3F8FC.toInt(),
+        functionalKeyTextColor = 0xFFC2E2F0.toInt(),
+        accentColor = 0xFF0369A1.toInt(),
         keyBorderColor = 0x448BE0FF
     )
 
@@ -314,15 +315,15 @@ object BuiltInThemes {
         name = "Amber Sunset",
         type = ThemeType.GRADIENT,
         isBuiltIn = true,
-        transparency = 0.25f,
-        backgroundColor = 0xFF2B1331.toInt(),
-        backgroundSecondaryColor = 0xFF8E354A.toInt(),
-        keyBackgroundColor = 0xFF471F3A.toInt(),
-        functionalKeyBackgroundColor = 0xFF36162D.toInt(),
-        keyPressedColor = 0xFF703152.toInt(),
+        transparency = 0.22f,
+        backgroundColor = 0xFF29122F.toInt(),
+        backgroundSecondaryColor = 0xFF7B2B41.toInt(),
+        keyBackgroundColor = 0xFF431C37.toInt(),
+        functionalKeyBackgroundColor = 0xFF32142A.toInt(),
+        keyPressedColor = 0xFF662A4C.toInt(),
         keyTextColor = 0xFFFFF5F7.toInt(),
-        functionalKeyTextColor = 0xFFF9CBD6.toInt(),
-        accentColor = 0xFFFB7185.toInt(),
+        functionalKeyTextColor = 0xFFFAD0DB.toInt(),
+        accentColor = 0xFFBE185D.toInt(),
         keyBorderColor = 0x44FFB4C2
     )
 
@@ -332,13 +333,13 @@ object BuiltInThemes {
         type = ThemeType.NEON,
         isBuiltIn = true,
         keyStyle = KeyStyle.SQUARE,
-        backgroundColor = 0xFF080A12.toInt(),
-        keyBackgroundColor = 0xFF111629.toInt(),
-        functionalKeyBackgroundColor = 0xFF0D1120.toInt(),
+        backgroundColor = 0xFF070911.toInt(),
+        keyBackgroundColor = 0xFF101629.toInt(),
+        functionalKeyBackgroundColor = 0xFF0C1020.toInt(),
         keyPressedColor = 0xFF1C2747.toInt(),
         keyTextColor = 0xFF67E8F9.toInt(),
-        functionalKeyTextColor = 0xFFF472B6.toInt(),
-        accentColor = 0xFF06B6D4.toInt(),
+        functionalKeyTextColor = 0xFFF9A8D4.toInt(),
+        accentColor = 0xFF0E7490.toInt(),
         keyBorderColor = 0xAA22D3EE.toInt()
     )
 
@@ -355,7 +356,7 @@ object BuiltInThemes {
         keyPressedColor = 0xFF27272A.toInt(),
         keyTextColor = 0xFFFAFAFA.toInt(),
         functionalKeyTextColor = 0xFFE4E4E7.toInt(),
-        accentColor = 0xFF22C55E.toInt(),
+        accentColor = 0xFF15803D.toInt(),
         keyBorderColor = 0xCC22C55E.toInt()
     )
 
