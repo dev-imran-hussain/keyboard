@@ -1,0 +1,203 @@
+package com.fastkeyboard.ime.popup
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.TextPaint
+import android.view.Gravity
+import android.view.View
+import android.widget.PopupWindow
+import com.fastkeyboard.core.model.KeyboardThemeTokens
+import com.fastkeyboard.ime.layout.PositionedKey
+import kotlin.math.roundToInt
+
+/**
+ * Lightweight reusable non-touchable PopupWindow rendering either a single key-press
+ * preview or a multi-option long-press alternates bar above the pressed key.
+ * Keeps touch ownership in KeyboardView so drag-to-select works smoothly.
+ */
+class KeyPopupController(
+    context: Context,
+    theme: KeyboardThemeTokens = KeyboardThemeTokens.DefaultDark
+) {
+    private val density = context.resources.displayMetrics.density
+    private val popupView = KeyPopupView(context, density, theme)
+    private val popupWindow = PopupWindow(popupView, 1, 1, false).apply {
+        isTouchable = false
+        isFocusable = false
+        isClippingEnabled = false
+        animationStyle = 0
+    }
+
+    private val anchorLocation = IntArray(2)
+    private var currentAnchorLeftX: Float = 0f
+    private var currentCellWidthPx: Float = 44f * density
+    private var currentCount: Int = 0
+
+    fun applyTheme(theme: KeyboardThemeTokens) {
+        popupView.applyTheme(theme)
+    }
+
+    fun showKeyPreview(anchor: View, key: PositionedKey, label: String) {
+        if (!anchor.isAttachedToWindow) return
+        val cellWidth = (key.rect.width() * 1.18f).coerceAtLeast(44f * density)
+        val cellHeight = (key.rect.height() * 1.12f).coerceAtLeast(48f * density)
+        showPopup(
+            anchor = anchor,
+            key = key,
+            items = listOf(label),
+            selectedIndex = -1,
+            cellWidth = cellWidth,
+            cellHeight = cellHeight
+        )
+    }
+
+    fun showAlternates(anchor: View, key: PositionedKey, items: List<String>, selectedIndex: Int) {
+        if (items.isEmpty() || !anchor.isAttachedToWindow) return
+        val cellWidth = (key.rect.width().coerceAtLeast(38f * density)).coerceAtMost(48f * density)
+        val cellHeight = (key.rect.height() * 1.05f).coerceAtLeast(44f * density)
+        showPopup(
+            anchor = anchor,
+            key = key,
+            items = items,
+            selectedIndex = selectedIndex.coerceIn(0, items.lastIndex),
+            cellWidth = cellWidth,
+            cellHeight = cellHeight
+        )
+    }
+
+    fun updateAlternatesSelectionFromRawX(rawXInWindow: Float): Int {
+        if (currentCount <= 0) return 0
+        val relativeX = rawXInWindow - currentAnchorLeftX
+        val idx = (relativeX / currentCellWidthPx).toInt().coerceIn(0, currentCount - 1)
+        popupView.setSelectedIndex(idx)
+        return idx
+    }
+
+    fun dismiss() {
+        currentCount = 0
+        if (popupWindow.isShowing) {
+            runCatching { popupWindow.dismiss() }
+        }
+    }
+
+    private fun showPopup(
+        anchor: View,
+        key: PositionedKey,
+        items: List<String>,
+        selectedIndex: Int,
+        cellWidth: Float,
+        cellHeight: Float
+    ) {
+        anchor.getLocationInWindow(anchorLocation)
+        val totalWidth = (cellWidth * items.size).roundToInt().coerceAtLeast(1)
+        val totalHeight = cellHeight.roundToInt().coerceAtLeast(1)
+
+        val desiredLeftInView = key.rect.centerX() - totalWidth / 2f
+        val maxLeftInView = (anchor.width - totalWidth).toFloat().coerceAtLeast(0f)
+        val clampedLeftInView = desiredLeftInView.coerceIn(0f, maxLeftInView)
+
+        val xInWindow = (anchorLocation[0] + clampedLeftInView).roundToInt()
+        val gapAboveKey = 6f * density
+        val yInWindow = (anchorLocation[1] + key.rect.top - totalHeight - gapAboveKey).roundToInt()
+
+        currentAnchorLeftX = clampedLeftInView
+        currentCellWidthPx = cellWidth
+        currentCount = items.size
+
+        popupView.configure(items, selectedIndex, cellWidth, cellHeight)
+
+        if (popupWindow.isShowing) {
+            popupWindow.update(xInWindow, yInWindow, totalWidth, totalHeight)
+        } else {
+            popupWindow.width = totalWidth
+            popupWindow.height = totalHeight
+            runCatching {
+                popupWindow.showAtLocation(anchor, Gravity.NO_GRAVITY, xInWindow, yInWindow)
+            }
+        }
+    }
+
+    @SuppressLint("ViewConstructor")
+    private class KeyPopupView(
+        context: Context,
+        private val density: Float,
+        theme: KeyboardThemeTokens
+    ) : View(context) {
+
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f * density
+        }
+        private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 21f * density
+        }
+
+        private val bgRect = RectF()
+        private val cellRect = RectF()
+        private var items: List<String> = emptyList()
+        private var selectedIndex: Int = -1
+        private var cellWidth: Float = 0f
+        private var cellHeight: Float = 0f
+        private var cornerRadius: Float = 10f * density
+
+        init {
+            applyTheme(theme)
+        }
+
+        fun applyTheme(theme: KeyboardThemeTokens) {
+            bgPaint.color = theme.keyPressedColor
+            highlightPaint.color = theme.accentColor
+            borderPaint.color = theme.keyBorderColor
+            textPaint.color = theme.keyTextColor
+            cornerRadius = (theme.cornerRadiusDp + 2f) * density
+            invalidate()
+        }
+
+        fun configure(
+            newItems: List<String>,
+            newSelectedIndex: Int,
+            newCellWidth: Float,
+            newCellHeight: Float
+        ) {
+            items = newItems
+            selectedIndex = newSelectedIndex
+            cellWidth = newCellWidth
+            cellHeight = newCellHeight
+            invalidate()
+        }
+
+        fun setSelectedIndex(idx: Int) {
+            if (selectedIndex == idx) return
+            selectedIndex = idx
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (items.isEmpty()) return
+            bgRect.set(1f, 1f, width - 1f, height - 1f)
+            canvas.drawRoundRect(bgRect, cornerRadius, cornerRadius, bgPaint)
+            canvas.drawRoundRect(bgRect, cornerRadius, cornerRadius, borderPaint)
+
+            val baselineOffset = -(textPaint.ascent() + textPaint.descent()) / 2f
+            for (i in items.indices) {
+                val left = i * cellWidth
+                val right = left + cellWidth
+                if (i == selectedIndex) {
+                    cellRect.set(left + 3f * density, 3f * density, right - 3f * density, height - 3f * density)
+                    canvas.drawRoundRect(cellRect, cornerRadius * 0.75f, cornerRadius * 0.75f, highlightPaint)
+                }
+                val cx = (left + right) / 2f
+                val cy = height / 2f + baselineOffset
+                canvas.drawText(items[i], cx, cy, textPaint)
+            }
+        }
+    }
+}

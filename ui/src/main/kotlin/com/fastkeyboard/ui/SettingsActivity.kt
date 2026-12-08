@@ -1,0 +1,575 @@
+package com.fastkeyboard.ui
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.fastkeyboard.core.model.BuiltInThemes
+import com.fastkeyboard.core.model.KeyboardProfile
+import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.TypingPreferences
+import com.fastkeyboard.data.preferences.InMemorySettingsRepository
+import com.fastkeyboard.data.preferences.SettingsRepository
+import com.fastkeyboard.data.profiles.ProfileRepository
+import com.fastkeyboard.data.themes.InMemoryThemeRepository
+import com.fastkeyboard.data.themes.ThemeRepository
+import com.fastkeyboard.language.LanguagePackRegistry
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+interface SettingsDependenciesProvider {
+    fun provideSettingsDependencies(): SettingsDependencies
+}
+
+data class SettingsDependencies(
+    val settingsRepository: SettingsRepository,
+    val themeRepository: ThemeRepository,
+    val profileRepository: ProfileRepository
+)
+
+private enum class SettingsTab(val label: String) {
+    HOME("Home"),
+    THEMES("Themes"),
+    LANGUAGES("Languages"),
+    TYPING("Profiles")
+}
+
+/**
+ * Companion Settings, Theme Gallery, Profile Manager, and Live Keyboard Preview app.
+ */
+class SettingsActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val deps = (applicationContext as? SettingsDependenciesProvider)
+            ?.provideSettingsDependencies()
+            ?: fallbackDependencies()
+
+        val initialTab = if (intent?.getStringExtra("extra_start_tab") == "themes") {
+            SettingsTab.THEMES
+        } else {
+            SettingsTab.HOME
+        }
+
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                FastKeyboardSettingsApp(
+                    deps = deps,
+                    initialTab = initialTab
+                )
+            }
+        }
+    }
+
+    private fun fallbackDependencies(): SettingsDependencies {
+        val settingsRepo = InMemorySettingsRepository()
+        val themeRepo = InMemoryThemeRepository()
+        val profileRepo = object : ProfileRepository {
+            override val profiles: StateFlow<List<KeyboardProfile>> = MutableStateFlow(
+                listOf(
+                    KeyboardProfile(
+                        id = 1L,
+                        name = "Default",
+                        themeId = BuiltInThemes.Dark.id,
+                        language = LanguageId.ENGLISH,
+                        isDefault = true
+                    )
+                )
+            )
+            override suspend fun switchProfile(profileId: Long) = Result.success(profiles.value.first())
+            override suspend fun createProfile(
+                name: String,
+                themeId: String?,
+                language: LanguageId,
+                typing: TypingPreferences
+            ) = Result.failure<KeyboardProfile>(UnsupportedOperationException())
+            override suspend fun updateCurrentProfileFromSettings() = Result.success(Unit)
+            override suspend fun deleteProfile(profileId: Long) = Unit
+        }
+        return SettingsDependencies(settingsRepo, themeRepo, profileRepo)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FastKeyboardSettingsApp(
+    deps: SettingsDependencies,
+    initialTab: SettingsTab
+) {
+    var activeTab by remember { mutableStateOf(initialTab) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val showMessage: (String) -> Unit = { msg ->
+        scope.launch {
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    val title = when (activeTab) {
+                        SettingsTab.HOME -> "FastKeyboard"
+                        SettingsTab.THEMES -> "Theme Gallery"
+                        SettingsTab.LANGUAGES -> "Languages & Hinglish"
+                        SettingsTab.TYPING -> "Profiles & Typing"
+                    }
+                    Text(title)
+                }
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = activeTab == SettingsTab.HOME,
+                    onClick = { activeTab = SettingsTab.HOME },
+                    icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                    label = { Text("Home") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == SettingsTab.THEMES,
+                    onClick = { activeTab = SettingsTab.THEMES },
+                    icon = { Icon(Icons.Default.Palette, contentDescription = null) },
+                    label = { Text("Themes") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == SettingsTab.LANGUAGES,
+                    onClick = { activeTab = SettingsTab.LANGUAGES },
+                    icon = { Icon(Icons.Default.Language, contentDescription = null) },
+                    label = { Text("Languages") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == SettingsTab.TYPING,
+                    onClick = { activeTab = SettingsTab.TYPING },
+                    icon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                    label = { Text("Profiles") }
+                )
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when (activeTab) {
+                SettingsTab.HOME -> HomeAndPreviewScreen(
+                    settingsRepository = deps.settingsRepository,
+                    themeRepository = deps.themeRepository,
+                    profileRepository = deps.profileRepository,
+                    onOpenThemes = { activeTab = SettingsTab.THEMES }
+                )
+                SettingsTab.THEMES -> ThemeGalleryScreen(
+                    settingsRepository = deps.settingsRepository,
+                    themeRepository = deps.themeRepository,
+                    onShowMessage = showMessage
+                )
+                SettingsTab.LANGUAGES -> LanguagesTabScreen(
+                    settingsRepository = deps.settingsRepository
+                )
+                SettingsTab.TYPING -> ProfilesAndTypingScreen(
+                    settingsRepository = deps.settingsRepository,
+                    profileRepository = deps.profileRepository,
+                    onShowMessage = showMessage
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeAndPreviewScreen(
+    settingsRepository: SettingsRepository,
+    themeRepository: ThemeRepository,
+    profileRepository: ProfileRepository,
+    onOpenThemes: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val settings by settingsRepository.settings.collectAsState()
+    val themes by themeRepository.themes.collectAsState()
+    val profiles by profileRepository.profiles.collectAsState()
+
+    val activeTheme = remember(settings.activeThemeId, themes) {
+        themeRepository.getThemeOrDefault(settings.activeThemeId)
+    }
+    val activeProfile = profiles.firstOrNull { it.id == settings.activeProfileId }
+
+    var imeStatus by remember { mutableStateOf(queryImeStatus(context)) }
+    var sandboxText by remember { mutableStateOf("") }
+    var passwordTestText by remember { mutableStateOf("") }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                imeStatus = queryImeStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ActivationCard(
+            isEnabled = imeStatus.isEnabled,
+            isDefaultSelected = imeStatus.isDefault,
+            onEnableClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            },
+            onSelectClick = {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showInputMethodPicker()
+                imeStatus = queryImeStatus(context)
+            }
+        )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Live Keyboard Preview", style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(onClick = onOpenThemes) {
+                        Text("Change Theme")
+                    }
+                }
+                MiniKeyboardPreview(theme = activeTheme)
+                Text(
+                    text = "Profile: ${activeProfile?.name ?: "Default"} • Language: ${settings.activeLanguage.displayLabel} • Theme: ${activeTheme.name}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Keyboard, contentDescription = null)
+                    Text(
+                        text = "Test Your Keyboard",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                OutlinedTextField(
+                    value = sandboxText,
+                    onValueChange = { sandboxText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Standard / Search sandbox (try EN, HI, Hinglish)") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    minLines = 2
+                )
+                OutlinedTextField(
+                    value = passwordTestText,
+                    onValueChange = { passwordTestText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Password field sandbox (popups & suggestions suppressed)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    singleLine = true
+                )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Shield, contentDescription = null)
+                Column {
+                    Text(
+                        text = "100% Offline & Private",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "No internet dependency, no keystroke logging, and automatic password field protection.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguagesTabScreen(settingsRepository: SettingsRepository) {
+    val settings by settingsRepository.settings.collectAsState()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Active Keyboard Language",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LanguagePackRegistry.descriptors.forEach { pack ->
+                        FilterChip(
+                            selected = settings.activeLanguage == pack.id,
+                            onClick = {
+                                settingsRepository.update { cur ->
+                                    val ensuredEnabled = if (pack.id in cur.enabledLanguages) {
+                                        cur.enabledLanguages
+                                    } else {
+                                        cur.enabledLanguages + pack.id
+                                    }
+                                    cur.copy(
+                                        language = cur.language.copy(
+                                            activeLanguage = pack.id,
+                                            enabledLanguages = ensuredEnabled
+                                        )
+                                    )
+                                }
+                            },
+                            label = { Text(pack.nativeName) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Enabled Language Packs",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                LanguagePackRegistry.descriptors.forEach { pack ->
+                    val isChecked = pack.id in settings.enabledLanguages
+                    val canDisable = !isChecked || settings.enabledLanguages.size > 1
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = pack.englishName, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = if (pack.isSupported) "Offline pack ready" else "Not installed",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Checkbox(
+                            checked = isChecked,
+                            enabled = canDisable,
+                            onCheckedChange = { checked ->
+                                settingsRepository.update { cur ->
+                                    val nextEnabled = if (checked) {
+                                        (cur.enabledLanguages + pack.id).distinct()
+                                    } else {
+                                        val remaining = cur.enabledLanguages.filterNot { it == pack.id }
+                                        remaining.ifEmpty { cur.enabledLanguages }
+                                    }
+                                    val nextActive = if (cur.activeLanguage in nextEnabled) {
+                                        cur.activeLanguage
+                                    } else {
+                                        nextEnabled.first()
+                                    }
+                                    cur.copy(
+                                        language = cur.language.copy(
+                                            activeLanguage = nextActive,
+                                            enabledLanguages = nextEnabled
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+
+                SettingSwitchRow(
+                    title = "Hinglish: Convert on Space",
+                    subtitle = "Auto-commit top Devanagari match on Spacebar (off = tap suggestion chip manually)",
+                    checked = settings.hinglishAutoConvertOnSpace,
+                    onCheckedChange = { enabled ->
+                        settingsRepository.update { cur ->
+                            cur.copy(language = cur.language.copy(hinglishAutoConvertOnSpace = enabled))
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivationCard(
+    isEnabled: Boolean,
+    isDefaultSelected: Boolean,
+    onEnableClick: () -> Unit,
+    onSelectClick: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Keyboard Setup",
+                style = MaterialTheme.typography.titleMedium
+            )
+            StatusStepRow(
+                completed = isEnabled,
+                label = "1. Enable FastKeyboard in Android Settings"
+            )
+            Button(
+                onClick = onEnableClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isEnabled) "Manage Input Settings" else "Enable in System Settings")
+            }
+
+            StatusStepRow(
+                completed = isDefaultSelected,
+                label = "2. Select FastKeyboard as active keyboard"
+            )
+            OutlinedButton(
+                onClick = onSelectClick,
+                enabled = isEnabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isDefaultSelected) "Active Default Keyboard" else "Choose Input Method")
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusStepRow(completed: Boolean, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = if (completed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private data class ImeRegistrationStatus(
+    val isEnabled: Boolean,
+    val isDefault: Boolean
+)
+
+private fun queryImeStatus(context: Context): ImeRegistrationStatus {
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        ?: return ImeRegistrationStatus(isEnabled = false, isDefault = false)
+    val pkg = context.packageName
+    val isEnabled = imm.enabledInputMethodList.any { it.packageName == pkg }
+    val defaultIme = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.DEFAULT_INPUT_METHOD
+    ).orEmpty()
+    val isDefault = defaultIme.startsWith("$pkg/")
+    return ImeRegistrationStatus(isEnabled = isEnabled, isDefault = isDefault)
+}

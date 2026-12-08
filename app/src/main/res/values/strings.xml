@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FastKeyboard</string>
+    <string name="ime_service_name">FastKeyboard</string>
+    <string name="subtype_english">English (QWERTY)</string>
+    <string name="subtype_hindi">Hindi (Devanagari / Hinglish)</string>
+</resources>

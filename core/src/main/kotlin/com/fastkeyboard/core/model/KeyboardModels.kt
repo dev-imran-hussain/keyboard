@@ -1,0 +1,450 @@
+package com.fastkeyboard.core.model
+
+/**
+ * Supported language identifiers. Additional regional packs are registered
+ * only once their layout, composer, and test suite are implemented.
+ */
+enum class LanguageId(val bcp47: String, val displayLabel: String) {
+    ENGLISH("en", "EN"),
+    HINDI("hi", "HI"),
+    HINGLISH("hi-Latn", "HI-EN")
+}
+
+enum class ShiftState {
+    LOWERCASE,
+    SHIFTED_ONCE,
+    CAPS_LOCK
+}
+
+enum class KeyboardMode {
+    ALPHA,
+    SYMBOLS_PAGE_1,
+    SYMBOLS_PAGE_2,
+    NUMBER_PAD
+}
+
+enum class PanelMode {
+    NONE,
+    EMOJI,
+    KAOMOJI_SYMBOLS,
+    CLIPBOARD,
+    SNIPPETS,
+    GIF
+}
+
+enum class LayoutFormFactor {
+    DOCKED,
+    ONE_HANDED_LEFT,
+    ONE_HANDED_RIGHT,
+    FLOATING,
+    SPLIT
+}
+
+enum class EditorActionType {
+    ENTER,
+    DONE,
+    GO,
+    NEXT,
+    PREVIOUS,
+    SEARCH,
+    SEND
+}
+
+data class EditorSnapshot(
+    val packageName: String = "",
+    val inputType: Int = 0,
+    val imeOptions: Int = 0,
+    val actionType: EditorActionType = EditorActionType.ENTER,
+    val isMultiLine: Boolean = false,
+    val supportsGifContent: Boolean = false
+)
+
+enum class KeyType {
+    CHARACTER,
+    SHIFT,
+    BACKSPACE,
+    SPACE,
+    ENTER,
+    MODE_SWITCH,
+    LANGUAGE_SWITCH
+}
+
+object KeyCode {
+    const val SHIFT = -1
+    const val BACKSPACE = -2
+    const val SPACE = 32
+    const val ENTER = 10
+    const val MODE_SYMBOLS = -3
+    const val MODE_ALPHA = -4
+    const val MODE_SYMBOLS_ALT = -5
+    const val LANGUAGE_SWITCH = -6
+}
+
+data class KeySpec(
+    val id: String,
+    val code: Int,
+    val primaryLabel: String,
+    val shiftedLabel: String = primaryLabel,
+    val hintLabel: String? = null,
+    val type: KeyType = KeyType.CHARACTER,
+    val weight: Float = 1.0f,
+    val isFunctional: Boolean = type != KeyType.CHARACTER && type != KeyType.SPACE,
+    val alternates: List<String> = emptyList(),
+    val shiftedAlternates: List<String> = emptyList()
+)
+
+enum class ThemeType {
+    DARK,
+    LIGHT,
+    GRADIENT,
+    NEON,
+    RGB,
+    CUSTOM_PHOTO
+}
+
+enum class KeyStyle(val cornerRadiusDp: Float) {
+    ROUNDED(8f),
+    SQUARE(1.5f)
+}
+
+enum class FontOption(val id: String, val displayName: String) {
+    DEFAULT("default", "System Sans"),
+    MEDIUM("sans_medium", "Clean Medium"),
+    SERIF("serif", "Classic Serif"),
+    MONOSPACE("monospace", "Developer Mono"),
+    CUSTOM("custom", "Custom Imported Font")
+}
+
+data class ThemeConfig(
+    val id: String,
+    val name: String,
+    val type: ThemeType,
+    val backgroundPath: String? = null,
+    val fontName: String? = FontOption.DEFAULT.id,
+    val customFontPath: String? = null,
+    val keyStyle: KeyStyle = KeyStyle.ROUNDED,
+    val transparency: Float = 0.0f, // 0f = solid keys, 0.85f = highly translucent keys
+    val showKeyBorders: Boolean = true,
+    val isRgbAnimated: Boolean = false,
+    val isBuiltIn: Boolean = false,
+    val backgroundColor: Int,
+    val backgroundSecondaryColor: Int = backgroundColor,
+    val keyBackgroundColor: Int,
+    val functionalKeyBackgroundColor: Int,
+    val keyPressedColor: Int,
+    val keyTextColor: Int,
+    val functionalKeyTextColor: Int,
+    val accentColor: Int,
+    val keyBorderColor: Int,
+    val createdAt: Long = 0L
+) {
+    fun toTokens(): KeyboardThemeTokens {
+        val clampedTransparency = transparency.coerceIn(0f, 0.88f)
+        val keyAlphaFactor = 1f - clampedTransparency
+        return KeyboardThemeTokens(
+            themeId = id,
+            type = type,
+            backgroundPath = backgroundPath,
+            fontName = fontName,
+            customFontPath = customFontPath,
+            backgroundColor = backgroundColor,
+            backgroundSecondaryColor = backgroundSecondaryColor,
+            keyBackgroundColor = applyAlphaFactor(keyBackgroundColor, keyAlphaFactor),
+            functionalKeyBackgroundColor = applyAlphaFactor(functionalKeyBackgroundColor, keyAlphaFactor),
+            keyPressedColor = keyPressedColor,
+            keyTextColor = keyTextColor,
+            functionalKeyTextColor = functionalKeyTextColor,
+            accentColor = accentColor,
+            keyBorderColor = keyBorderColor,
+            cornerRadiusDp = keyStyle.cornerRadiusDp,
+            showKeyBorders = showKeyBorders,
+            isRgbAnimated = isRgbAnimated,
+            keyTransparency = clampedTransparency
+        )
+    }
+
+    private fun applyAlphaFactor(argb: Int, factor: Float): Int {
+        val baseAlpha = (argb ushr 24) and 0xFF
+        val scaledAlpha = (baseAlpha * factor).toInt().coerceIn(28, 255)
+        return (argb and 0x00FFFFFF) or (scaledAlpha shl 24)
+    }
+}
+
+data class KeyboardThemeTokens(
+    val themeId: String = "built_in_dark",
+    val type: ThemeType = ThemeType.DARK,
+    val backgroundPath: String? = null,
+    val fontName: String? = FontOption.DEFAULT.id,
+    val customFontPath: String? = null,
+    val backgroundColor: Int,
+    val backgroundSecondaryColor: Int = backgroundColor,
+    val keyBackgroundColor: Int,
+    val functionalKeyBackgroundColor: Int,
+    val keyPressedColor: Int,
+    val keyTextColor: Int,
+    val functionalKeyTextColor: Int,
+    val accentColor: Int,
+    val keyBorderColor: Int,
+    val cornerRadiusDp: Float = 8f,
+    val showKeyBorders: Boolean = true,
+    val isRgbAnimated: Boolean = false,
+    val keyTransparency: Float = 0f
+) {
+    companion object {
+        val DefaultDark = ThemeConfig(
+            id = "built_in_dark",
+            name = "Midnight Dark",
+            type = ThemeType.DARK,
+            isBuiltIn = true,
+            backgroundColor = 0xFF141619.toInt(),
+            keyBackgroundColor = 0xFF282C33.toInt(),
+            functionalKeyBackgroundColor = 0xFF1E2228.toInt(),
+            keyPressedColor = 0xFF3E4552.toInt(),
+            keyTextColor = 0xFFF2F4F8.toInt(),
+            functionalKeyTextColor = 0xFFD0D5DD.toInt(),
+            accentColor = 0xFF4F8EF7.toInt(),
+            keyBorderColor = 0x33FFFFFF
+        ).toTokens()
+    }
+}
+
+object BuiltInThemes {
+    val Dark = ThemeConfig(
+        id = "built_in_dark",
+        name = "Midnight Dark",
+        type = ThemeType.DARK,
+        isBuiltIn = true,
+        backgroundColor = 0xFF141619.toInt(),
+        keyBackgroundColor = 0xFF282C33.toInt(),
+        functionalKeyBackgroundColor = 0xFF1E2228.toInt(),
+        keyPressedColor = 0xFF3E4552.toInt(),
+        keyTextColor = 0xFFF2F4F8.toInt(),
+        functionalKeyTextColor = 0xFFD0D5DD.toInt(),
+        accentColor = 0xFF4F8EF7.toInt(),
+        keyBorderColor = 0x33FFFFFF
+    )
+
+    val Light = ThemeConfig(
+        id = "built_in_light",
+        name = "Crisp Light",
+        type = ThemeType.LIGHT,
+        isBuiltIn = true,
+        backgroundColor = 0xFFE9EDF2.toInt(),
+        keyBackgroundColor = 0xFFFFFFFF.toInt(),
+        functionalKeyBackgroundColor = 0xFFD5DCE4.toInt(),
+        keyPressedColor = 0xFFC5D0DE.toInt(),
+        keyTextColor = 0xFF1A1F26.toInt(),
+        functionalKeyTextColor = 0xFF2D3642.toInt(),
+        accentColor = 0xFF2563EB.toInt(),
+        keyBorderColor = 0x26000000
+    )
+
+    val OceanGradient = ThemeConfig(
+        id = "built_in_ocean_gradient",
+        name = "Ocean Dusk",
+        type = ThemeType.GRADIENT,
+        isBuiltIn = true,
+        transparency = 0.25f,
+        backgroundColor = 0xFF0F2027.toInt(),
+        backgroundSecondaryColor = 0xFF2C5364.toInt(),
+        keyBackgroundColor = 0xFF1E3744.toInt(),
+        functionalKeyBackgroundColor = 0xFF152934.toInt(),
+        keyPressedColor = 0xFF326278.toInt(),
+        keyTextColor = 0xFFF1F7FA.toInt(),
+        functionalKeyTextColor = 0xFFBDE0EE.toInt(),
+        accentColor = 0xFF38BDF8.toInt(),
+        keyBorderColor = 0x448BE0FF
+    )
+
+    val SunsetGradient = ThemeConfig(
+        id = "built_in_sunset_gradient",
+        name = "Amber Sunset",
+        type = ThemeType.GRADIENT,
+        isBuiltIn = true,
+        transparency = 0.25f,
+        backgroundColor = 0xFF2B1331.toInt(),
+        backgroundSecondaryColor = 0xFF8E354A.toInt(),
+        keyBackgroundColor = 0xFF471F3A.toInt(),
+        functionalKeyBackgroundColor = 0xFF36162D.toInt(),
+        keyPressedColor = 0xFF703152.toInt(),
+        keyTextColor = 0xFFFFF5F7.toInt(),
+        functionalKeyTextColor = 0xFFF9CBD6.toInt(),
+        accentColor = 0xFFFB7185.toInt(),
+        keyBorderColor = 0x44FFB4C2
+    )
+
+    val NeonCyber = ThemeConfig(
+        id = "built_in_neon",
+        name = "Cyber Neon",
+        type = ThemeType.NEON,
+        isBuiltIn = true,
+        keyStyle = KeyStyle.SQUARE,
+        backgroundColor = 0xFF080A12.toInt(),
+        keyBackgroundColor = 0xFF111629.toInt(),
+        functionalKeyBackgroundColor = 0xFF0D1120.toInt(),
+        keyPressedColor = 0xFF1C2747.toInt(),
+        keyTextColor = 0xFF67E8F9.toInt(),
+        functionalKeyTextColor = 0xFFF472B6.toInt(),
+        accentColor = 0xFF06B6D4.toInt(),
+        keyBorderColor = 0xAA22D3EE.toInt()
+    )
+
+    val RgbGaming = ThemeConfig(
+        id = "built_in_rgb",
+        name = "RGB Gaming (Animated)",
+        type = ThemeType.RGB,
+        isBuiltIn = true,
+        isRgbAnimated = true,
+        keyStyle = KeyStyle.SQUARE,
+        backgroundColor = 0xFF09090B.toInt(),
+        keyBackgroundColor = 0xFF18181B.toInt(),
+        functionalKeyBackgroundColor = 0xFF121215.toInt(),
+        keyPressedColor = 0xFF27272A.toInt(),
+        keyTextColor = 0xFFFAFAFA.toInt(),
+        functionalKeyTextColor = 0xFFE4E4E7.toInt(),
+        accentColor = 0xFF22C55E.toInt(),
+        keyBorderColor = 0xCC22C55E.toInt()
+    )
+
+    val all: List<ThemeConfig> = listOf(
+        Dark,
+        Light,
+        OceanGradient,
+        SunsetGradient,
+        NeonCyber,
+        RgbGaming
+    )
+}
+
+data class KeyboardProfile(
+    val id: Long = 0L,
+    val name: String,
+    val themeId: String?,
+    val language: LanguageId,
+    val typing: TypingPreferences = TypingPreferences(),
+    val isDefault: Boolean = false,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+data class LanguagePreferences(
+    val activeLanguage: LanguageId = LanguageId.ENGLISH,
+    val enabledLanguages: List<LanguageId> = listOf(
+        LanguageId.ENGLISH,
+        LanguageId.HINDI,
+        LanguageId.HINGLISH
+    ),
+    val hinglishAutoConvertOnSpace: Boolean = false
+)
+
+data class SuggestionChip(
+    val text: String,
+    val sourceComposing: String,
+    val isTransliteration: Boolean = false,
+    val isPrimary: Boolean = false,
+    val isShortcutExpansion: Boolean = false
+)
+
+enum class DateFormatPreset(val pattern: String, val label: String) {
+    ISO("yyyy-MM-dd", "2026-12-08"),
+    SLASH_DMY("dd/MM/yyyy", "08/12/2026"),
+    MEDIUM_DATE("dd MMM yyyy", "08 Dec 2026"),
+    TIME_24("HH:mm", "16:45"),
+    TIME_12("hh:mm a", "04:45 PM"),
+    DATE_TIME("dd MMM yyyy, hh:mm a", "08 Dec 2026, 04:45 PM")
+}
+
+data class ClipboardPreferences(
+    val enabled: Boolean = true,
+    val maxUnpinnedEntries: Int = 50,
+    val maxEntryBytes: Int = 65_536,
+    val retentionDays: Int = 30
+)
+
+data class ClipboardItem(
+    val id: Long = 0L,
+    val content: String,
+    val contentType: String = "TEXT",
+    val createdAt: Long,
+    val updatedAt: Long,
+    val isPinned: Boolean = false,
+    val contentHash: String,
+    val sizeBytes: Long
+)
+
+data class SnippetItem(
+    val id: Long = 0L,
+    val title: String,
+    val content: String,
+    val category: String = "General",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+data class CustomShortcutItem(
+    val id: Long = 0L,
+    val trigger: String,
+    val expansion: String,
+    val requireConfirm: Boolean = true,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+enum class QuickContactType {
+    EMAIL,
+    PHONE
+}
+
+data class QuickContactItem(
+    val id: Long = 0L,
+    val label: String,
+    val value: String,
+    val entryType: QuickContactType,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+data class LocalGifItem(
+    val id: Long = 0L,
+    val displayName: String,
+    val filePath: String,
+    val sizeBytes: Long,
+    val mimeType: String = "image/gif",
+    val createdAt: Long = 0L
+)
+
+data class TypingPreferences(
+    val showNumberRow: Boolean = true,
+    val keySizeScale: Float = 1.0f,
+    val keyboardHeightScale: Float = 1.0f,
+    val hapticEnabled: Boolean = true,
+    val hapticIntensity: Float = 0.6f,
+    val soundEnabled: Boolean = false,
+    val soundVolume: Float = 0.5f,
+    val longPressDelayMs: Long = 350L,
+    val backspaceRepeatIntervalMs: Long = 55L,
+    val showKeyPreviewPopup: Boolean = true
+)
+
+data class AppearancePreferences(
+    val activeThemeId: String = BuiltInThemes.Dark.id,
+    val activeProfileId: Long = 1L,
+    val rgbAnimationsEnabled: Boolean = true
+)
+
+data class KeyboardState(
+    val activeLanguage: LanguageId = LanguageId.ENGLISH,
+    val shiftState: ShiftState = ShiftState.LOWERCASE,
+    val keyboardMode: KeyboardMode = KeyboardMode.ALPHA,
+    val panelMode: PanelMode = PanelMode.NONE,
+    val formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
+    val editorAction: EditorActionType = EditorActionType.ENTER,
+    val isPasswordField: Boolean = false,
+    val isIncognito: Boolean = false,
+    val supportsGifContent: Boolean = false,
+    val isInputViewVisible: Boolean = false,
+    val composingWord: String = ""
+) {
+    val isUppercaseActive: Boolean
+        get() = shiftState == ShiftState.SHIFTED_ONCE || shiftState == ShiftState.CAPS_LOCK
+}

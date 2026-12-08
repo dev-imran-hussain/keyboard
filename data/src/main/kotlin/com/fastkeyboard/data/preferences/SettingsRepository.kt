@@ -1,0 +1,241 @@
+package com.fastkeyboard.data.preferences
+
+import android.content.Context
+import android.os.UserManager
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.fastkeyboard.core.coroutines.DispatcherProvider
+import com.fastkeyboard.core.model.AppearancePreferences
+import com.fastkeyboard.core.model.BuiltInThemes
+import com.fastkeyboard.core.model.LanguageId
+import com.fastkeyboard.core.model.LanguagePreferences
+import com.fastkeyboard.core.model.TypingPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.IOException
+
+private val Context.fastKeyboardDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "fastkeyboard_settings"
+)
+
+data class BasicKeyboardSettings(
+    val language: LanguagePreferences = LanguagePreferences(),
+    val typing: TypingPreferences = TypingPreferences(),
+    val appearance: AppearancePreferences = AppearancePreferences(),
+    val incognitoMode: Boolean = false
+) {
+    val activeLanguage: LanguageId get() = language.activeLanguage
+    val enabledLanguages: List<LanguageId> get() = language.enabledLanguages
+    val hinglishAutoConvertOnSpace: Boolean get() = language.hinglishAutoConvertOnSpace
+    val showNumberRow: Boolean get() = typing.showNumberRow
+    val keySizeScale: Float get() = typing.keySizeScale
+    val keyboardHeightScale: Float get() = typing.keyboardHeightScale
+    val hapticEnabled: Boolean get() = typing.hapticEnabled
+    val hapticIntensity: Float get() = typing.hapticIntensity
+    val soundEnabled: Boolean get() = typing.soundEnabled
+    val soundVolume: Float get() = typing.soundVolume
+    val longPressDelayMs: Long get() = typing.longPressDelayMs
+    val backspaceRepeatIntervalMs: Long get() = typing.backspaceRepeatIntervalMs
+    val showKeyPreviewPopup: Boolean get() = typing.showKeyPreviewPopup
+    val activeThemeId: String get() = appearance.activeThemeId
+    val activeProfileId: Long get() = appearance.activeProfileId
+    val rgbAnimationsEnabled: Boolean get() = appearance.rgbAnimationsEnabled
+}
+
+interface SettingsRepository {
+    val settings: StateFlow<BasicKeyboardSettings>
+    fun update(transform: (BasicKeyboardSettings) -> BasicKeyboardSettings)
+}
+
+class InMemorySettingsRepository(
+    initial: BasicKeyboardSettings = BasicKeyboardSettings()
+) : SettingsRepository {
+    private val _settings = MutableStateFlow(initial)
+    override val settings: StateFlow<BasicKeyboardSettings> = _settings.asStateFlow()
+
+    override fun update(transform: (BasicKeyboardSettings) -> BasicKeyboardSettings) {
+        _settings.update { sanitize(transform(it)) }
+    }
+}
+
+/**
+ * Direct-Boot-safe persistent settings repository backed by Jetpack DataStore.
+ * Exposes a non-blocking cached StateFlow so the IME Fast Path never performs disk I/O.
+ */
+class DataStoreSettingsRepository(
+    context: Context,
+    private val dispatchers: DispatcherProvider
+) : SettingsRepository {
+
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
+    private val _settings = MutableStateFlow(BasicKeyboardSettings())
+    override val settings: StateFlow<BasicKeyboardSettings> = _settings.asStateFlow()
+
+    @Volatile
+    private var hydrationStarted = false
+
+    init {
+        ensureHydrated()
+    }
+
+    fun ensureHydrated() {
+        if (hydrationStarted || !isUserUnlocked()) return
+        synchronized(this) {
+            if (hydrationStarted || !isUserUnlocked()) return
+            hydrationStarted = true
+        }
+        scope.launch {
+            appContext.fastKeyboardDataStore.data
+                .catch { ex ->
+                    if (ex is IOException) emit(emptyPreferences()) else throw ex
+                }
+                .collect { prefs ->
+                    _settings.value = prefs.toSettings()
+                }
+        }
+    }
+
+    override fun update(transform: (BasicKeyboardSettings) -> BasicKeyboardSettings) {
+        val updated = _settings.updateAndGetValidated(transform)
+        if (!isUserUnlocked()) return
+        ensureHydrated()
+        scope.launch {
+            runCatching {
+                appContext.fastKeyboardDataStore.edit { prefs ->
+                    prefs[KEY_LANGUAGE] = updated.language.activeLanguage.bcp47
+                    prefs[KEY_ENABLED_LANGUAGES] = updated.language.enabledLanguages.joinToString(",") { it.bcp47 }
+                    prefs[KEY_HINGLISH_SPACE_CONVERT] = updated.language.hinglishAutoConvertOnSpace
+                    prefs[KEY_SHOW_NUMBER_ROW] = updated.typing.showNumberRow
+                    prefs[KEY_KEY_SIZE_SCALE] = updated.typing.keySizeScale
+                    prefs[KEY_HEIGHT_SCALE] = updated.typing.keyboardHeightScale
+                    prefs[KEY_HAPTIC_ENABLED] = updated.typing.hapticEnabled
+                    prefs[KEY_HAPTIC_INTENSITY] = updated.typing.hapticIntensity
+                    prefs[KEY_SOUND_ENABLED] = updated.typing.soundEnabled
+                    prefs[KEY_SOUND_VOLUME] = updated.typing.soundVolume
+                    prefs[KEY_LONG_PRESS_DELAY] = updated.typing.longPressDelayMs
+                    prefs[KEY_REPEAT_INTERVAL] = updated.typing.backspaceRepeatIntervalMs
+                    prefs[KEY_PREVIEW_POPUP] = updated.typing.showKeyPreviewPopup
+                    prefs[KEY_ACTIVE_THEME_ID] = updated.appearance.activeThemeId
+                    prefs[KEY_ACTIVE_PROFILE_ID] = updated.appearance.activeProfileId
+                    prefs[KEY_RGB_ANIMATED] = updated.appearance.rgbAnimationsEnabled
+                    prefs[KEY_INCOGNITO] = updated.incognitoMode
+                }
+            }
+        }
+    }
+
+    private fun isUserUnlocked(): Boolean {
+        val um = appContext.getSystemService(UserManager::class.java) ?: return true
+        return um.isUserUnlocked
+    }
+
+    private fun Preferences.toSettings(): BasicKeyboardSettings {
+        val enabledRaw = this[KEY_ENABLED_LANGUAGES]
+        val enabledList = if (enabledRaw.isNullOrBlank()) {
+            LanguageId.entries.toList()
+        } else {
+            enabledRaw.split(",")
+                .mapNotNull { code -> LanguageId.entries.firstOrNull { it.bcp47 == code } }
+                .distinct()
+                .ifEmpty { listOf(LanguageId.ENGLISH) }
+        }
+        val langCode = this[KEY_LANGUAGE] ?: LanguageId.ENGLISH.bcp47
+        val parsedLang = LanguageId.entries.firstOrNull { it.bcp47 == langCode } ?: enabledList.first()
+        val activeLang = if (parsedLang in enabledList) parsedLang else enabledList.first()
+
+        val languagePrefs = LanguagePreferences(
+            activeLanguage = activeLang,
+            enabledLanguages = enabledList,
+            hinglishAutoConvertOnSpace = this[KEY_HINGLISH_SPACE_CONVERT] ?: false
+        )
+        val typing = TypingPreferences(
+            showNumberRow = this[KEY_SHOW_NUMBER_ROW] ?: true,
+            keySizeScale = (this[KEY_KEY_SIZE_SCALE] ?: 1.0f).coerceIn(0.85f, 1.15f),
+            keyboardHeightScale = (this[KEY_HEIGHT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.25f),
+            hapticEnabled = this[KEY_HAPTIC_ENABLED] ?: true,
+            hapticIntensity = (this[KEY_HAPTIC_INTENSITY] ?: 0.6f).coerceIn(0.05f, 1.0f),
+            soundEnabled = this[KEY_SOUND_ENABLED] ?: false,
+            soundVolume = (this[KEY_SOUND_VOLUME] ?: 0.5f).coerceIn(0.0f, 1.0f),
+            longPressDelayMs = (this[KEY_LONG_PRESS_DELAY] ?: 350L).coerceIn(200L, 700L),
+            backspaceRepeatIntervalMs = (this[KEY_REPEAT_INTERVAL] ?: 55L).coerceIn(25L, 120L),
+            showKeyPreviewPopup = this[KEY_PREVIEW_POPUP] ?: true
+        )
+        val appearance = AppearancePreferences(
+            activeThemeId = this[KEY_ACTIVE_THEME_ID] ?: BuiltInThemes.Dark.id,
+            activeProfileId = this[KEY_ACTIVE_PROFILE_ID] ?: 1L,
+            rgbAnimationsEnabled = this[KEY_RGB_ANIMATED] ?: true
+        )
+        return BasicKeyboardSettings(
+            language = languagePrefs,
+            typing = typing,
+            appearance = appearance,
+            incognitoMode = this[KEY_INCOGNITO] ?: false
+        )
+    }
+
+    private inline fun MutableStateFlow<BasicKeyboardSettings>.updateAndGetValidated(
+        transform: (BasicKeyboardSettings) -> BasicKeyboardSettings
+    ): BasicKeyboardSettings {
+        while (true) {
+            val prev = value
+            val clamped = sanitize(transform(prev))
+            if (compareAndSet(prev, clamped)) return clamped
+        }
+    }
+
+    private companion object {
+        val KEY_LANGUAGE = stringPreferencesKey("active_language")
+        val KEY_ENABLED_LANGUAGES = stringPreferencesKey("enabled_languages")
+        val KEY_HINGLISH_SPACE_CONVERT = booleanPreferencesKey("hinglish_space_convert")
+        val KEY_SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
+        val KEY_KEY_SIZE_SCALE = floatPreferencesKey("key_size_scale")
+        val KEY_HEIGHT_SCALE = floatPreferencesKey("keyboard_height_scale")
+        val KEY_HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
+        val KEY_HAPTIC_INTENSITY = floatPreferencesKey("haptic_intensity")
+        val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val KEY_SOUND_VOLUME = floatPreferencesKey("sound_volume")
+        val KEY_LONG_PRESS_DELAY = longPreferencesKey("long_press_delay_ms")
+        val KEY_REPEAT_INTERVAL = longPreferencesKey("backspace_repeat_interval_ms")
+        val KEY_PREVIEW_POPUP = booleanPreferencesKey("show_key_preview_popup")
+        val KEY_ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
+        val KEY_ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
+        val KEY_RGB_ANIMATED = booleanPreferencesKey("rgb_animations_enabled")
+        val KEY_INCOGNITO = booleanPreferencesKey("incognito_mode")
+    }
+}
+
+private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
+    val enabled = raw.language.enabledLanguages.distinct().ifEmpty { listOf(LanguageId.ENGLISH) }
+    val active = if (raw.language.activeLanguage in enabled) raw.language.activeLanguage else enabled.first()
+    return raw.copy(
+        language = raw.language.copy(
+            activeLanguage = active,
+            enabledLanguages = enabled
+        ),
+        typing = raw.typing.copy(
+            keySizeScale = raw.typing.keySizeScale.coerceIn(0.85f, 1.15f),
+            keyboardHeightScale = raw.typing.keyboardHeightScale.coerceIn(0.80f, 1.25f),
+            hapticIntensity = raw.typing.hapticIntensity.coerceIn(0.05f, 1.0f),
+            soundVolume = raw.typing.soundVolume.coerceIn(0.0f, 1.0f),
+            longPressDelayMs = raw.typing.longPressDelayMs.coerceIn(200L, 700L),
+            backspaceRepeatIntervalMs = raw.typing.backspaceRepeatIntervalMs.coerceIn(25L, 120L)
+        ),
+        appearance = raw.appearance.copy(
+            activeThemeId = raw.appearance.activeThemeId.ifBlank { BuiltInThemes.Dark.id }
+        )
+    )
+}
