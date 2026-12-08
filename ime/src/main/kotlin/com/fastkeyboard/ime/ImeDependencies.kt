@@ -17,10 +17,18 @@ import com.fastkeyboard.data.productivity.ShortcutRepository
 import com.fastkeyboard.data.productivity.SnippetRepository
 import com.fastkeyboard.data.themes.InMemoryThemeRepository
 import com.fastkeyboard.data.themes.ThemeRepository
+import com.fastkeyboard.intelligence.GrammarEngine
 import com.fastkeyboard.intelligence.LocalPredictionEngine
+import com.fastkeyboard.intelligence.MlKitTranslationEngine
+import com.fastkeyboard.intelligence.ModelManager
+import com.fastkeyboard.intelligence.OfflineGrammarAndSentenceEngine
 import com.fastkeyboard.intelligence.PredictionEngine
+import com.fastkeyboard.intelligence.SentenceCorrectionEngine
 import com.fastkeyboard.intelligence.SpellChecker
+import com.fastkeyboard.intelligence.SummarizationEngine
 import com.fastkeyboard.intelligence.SymSpellChecker
+import com.fastkeyboard.intelligence.TranslationEngine
+import com.fastkeyboard.intelligence.VoiceRecognitionEngine
 import com.fastkeyboard.language.LanguageEngine
 import com.fastkeyboard.language.LanguagePackRegistry
 import com.fastkeyboard.privacy.PrivacyController
@@ -48,6 +56,12 @@ data class ImeDependencies(
     val emojiUsageRepository: EmojiUsageRepository,
     val predictionEngine: PredictionEngine = LocalPredictionEngine(),
     val spellChecker: SpellChecker = SymSpellChecker(),
+    val grammarEngine: GrammarEngine = OfflineGrammarAndSentenceEngine(),
+    val sentenceCorrectionEngine: SentenceCorrectionEngine = OfflineGrammarAndSentenceEngine(),
+    val summarizationEngine: SummarizationEngine? = null,
+    val translationEngine: TranslationEngine = MlKitTranslationEngine(),
+    val voiceRecognitionEngine: VoiceRecognitionEngine? = null,
+    val modelManager: ModelManager? = null,
     val privacyController: PrivacyController,
     val onUserUnlocked: () -> Unit = {},
     val languageEngines: Map<LanguageId, LanguageEngine> = LanguageId.entries.associateWith {

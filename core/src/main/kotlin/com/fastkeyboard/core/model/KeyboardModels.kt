@@ -29,7 +29,8 @@ enum class PanelMode {
     KAOMOJI_SYMBOLS,
     CLIPBOARD,
     SNIPPETS,
-    GIF
+    GIF,
+    AI_ASSISTANT
 }
 
 enum class LayoutFormFactor {
@@ -351,8 +352,13 @@ data class AiPreferences(
     val smartWordSuggestionsEnabled: Boolean = true,
     val nextWordPredictionEnabled: Boolean = true,
     val autoSpellCorrectionEnabled: Boolean = true,
-    val sentenceCorrectionEnabled: Boolean = false,
-    val grammarCorrectionEnabled: Boolean = false
+    val sentenceCorrectionEnabled: Boolean = true,
+    val grammarCorrectionEnabled: Boolean = true,
+    val summarizationEnabled: Boolean = true,
+    val translationEnabled: Boolean = true,
+    val voiceTypingEnabled: Boolean = true,
+    val translationSourceCode: String = "en",
+    val translationTargetCode: String = "hi"
 )
 
 enum class ModelType {

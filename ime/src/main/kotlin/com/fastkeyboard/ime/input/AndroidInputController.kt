@@ -82,6 +82,26 @@ class AndroidInputController(
         return runCatching { ic.getTextBeforeCursor(maxChars, 0) ?: "" }.getOrDefault("")
     }
 
+    override fun getSelectedText(): CharSequence? {
+        val ic = currentConnection ?: return null
+        return runCatching { ic.getSelectedText(0) }.getOrNull()
+    }
+
+    override fun replaceTextBeforeCursor(deleteChars: Int, replacement: CharSequence): Boolean {
+        val ic = currentConnection ?: return false
+        return runCatching {
+            val selected = ic.getSelectedText(0)
+            if (!selected.isNullOrEmpty()) {
+                ic.commitText(replacement, 1)
+            } else {
+                if (deleteChars > 0) {
+                    ic.deleteSurroundingText(deleteChars, 0)
+                }
+                ic.commitText(replacement, 1)
+            }
+        }.getOrDefault(false)
+    }
+
     override fun performEditorAction(actionId: Int): Boolean {
         val ic = currentConnection ?: return false
         return runCatching { ic.performEditorAction(actionId) }.getOrDefault(false)

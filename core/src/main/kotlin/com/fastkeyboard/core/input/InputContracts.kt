@@ -10,6 +10,8 @@ interface InputController {
     fun finishComposingText(): Boolean
     fun deleteBeforeCursor(codePoints: Int = 1): Boolean
     fun getTextBeforeCursor(maxChars: Int): CharSequence
+    fun getSelectedText(): CharSequence?
+    fun replaceTextBeforeCursor(deleteChars: Int, replacement: CharSequence): Boolean
     fun performEditorAction(actionId: Int): Boolean
     fun sendEnterKey(): Boolean
     fun commitContentUri(uriString: String, mimeType: String, description: String): Boolean

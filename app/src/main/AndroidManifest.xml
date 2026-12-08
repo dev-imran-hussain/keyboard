@@ -3,6 +3,11 @@
 
     <!-- Required solely for user-configurable keypress haptic feedback -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Requested at runtime strictly on user-initiated voice typing -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Used solely for user-initiated optional offline model / translation pack downloads -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".FastKeyboardApplication"
@@ -24,6 +29,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name="com.fastkeyboard.ui.PermissionProxyActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name="com.fastkeyboard.ime.KeyboardService"

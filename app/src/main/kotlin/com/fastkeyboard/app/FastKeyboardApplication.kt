@@ -13,7 +13,12 @@ import com.fastkeyboard.data.themes.RoomThemeRepository
 import com.fastkeyboard.data.themes.ThemeAssetStorage
 import com.fastkeyboard.ime.ImeDependencies
 import com.fastkeyboard.ime.ImeDependenciesProvider
+import com.fastkeyboard.intelligence.AndroidVoiceRecognitionEngine
+import com.fastkeyboard.intelligence.LiteRtModelManager
+import com.fastkeyboard.intelligence.LiteRtSummarizationEngine
 import com.fastkeyboard.intelligence.LocalPredictionEngine
+import com.fastkeyboard.intelligence.MlKitTranslationEngine
+import com.fastkeyboard.intelligence.OfflineGrammarAndSentenceEngine
 import com.fastkeyboard.intelligence.SymSpellChecker
 import com.fastkeyboard.language.LanguagePackRegistry
 import com.fastkeyboard.privacy.DefaultPrivacyController
@@ -68,8 +73,15 @@ class FastKeyboardApplication : Application(), ImeDependenciesProvider, Settings
             dispatchers = dispatchers
         )
     }
+    private val liteRtModelManager by lazy {
+        LiteRtModelManager(this, modelRepository, dispatchers)
+    }
     private val predictionEngine by lazy { LocalPredictionEngine() }
     private val spellChecker by lazy { SymSpellChecker() }
+    private val grammarAndSentenceEngine by lazy { OfflineGrammarAndSentenceEngine() }
+    private val summarizationEngine by lazy { LiteRtSummarizationEngine(liteRtModelManager) }
+    private val translationEngine by lazy { MlKitTranslationEngine() }
+    private val voiceRecognitionEngine by lazy { AndroidVoiceRecognitionEngine(this, dispatchers) }
     private val privacyController by lazy { DefaultPrivacyController() }
     private val languageEngines by lazy {
         LanguageId.entries.associateWith { LanguagePackRegistry.createEngine(it) }
@@ -88,6 +100,12 @@ class FastKeyboardApplication : Application(), ImeDependenciesProvider, Settings
             emojiUsageRepository = productivityBundle.emojiUsageRepository,
             predictionEngine = predictionEngine,
             spellChecker = spellChecker,
+            grammarEngine = grammarAndSentenceEngine,
+            sentenceCorrectionEngine = grammarAndSentenceEngine,
+            summarizationEngine = summarizationEngine,
+            translationEngine = translationEngine,
+            voiceRecognitionEngine = voiceRecognitionEngine,
+            modelManager = liteRtModelManager,
             privacyController = privacyController,
             onUserUnlocked = {
                 settingsRepository.ensureHydrated()
@@ -110,7 +128,10 @@ class FastKeyboardApplication : Application(), ImeDependenciesProvider, Settings
             shortcutRepository = productivityBundle.shortcutRepository,
             quickContactRepository = productivityBundle.quickContactRepository,
             localGifRepository = productivityBundle.localGifRepository,
-            modelRepository = modelRepository
+            modelRepository = modelRepository,
+            modelManager = liteRtModelManager,
+            translationEngine = translationEngine,
+            voiceRecognitionEngine = voiceRecognitionEngine
         )
     }
 }

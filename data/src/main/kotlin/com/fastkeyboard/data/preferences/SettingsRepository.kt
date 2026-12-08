@@ -151,6 +151,11 @@ class DataStoreSettingsRepository(
                     prefs[KEY_AUTO_SPELL] = updated.ai.autoSpellCorrectionEnabled
                     prefs[KEY_SENTENCE_CORRECTION] = updated.ai.sentenceCorrectionEnabled
                     prefs[KEY_GRAMMAR_CORRECTION] = updated.ai.grammarCorrectionEnabled
+                    prefs[KEY_SUMMARIZATION] = updated.ai.summarizationEnabled
+                    prefs[KEY_TRANSLATION] = updated.ai.translationEnabled
+                    prefs[KEY_VOICE_TYPING] = updated.ai.voiceTypingEnabled
+                    prefs[KEY_TRANSLATE_SRC] = updated.ai.translationSourceCode
+                    prefs[KEY_TRANSLATE_TGT] = updated.ai.translationTargetCode
                     prefs[KEY_INCOGNITO] = updated.incognitoMode
                 }
             }
@@ -215,8 +220,13 @@ class DataStoreSettingsRepository(
             smartWordSuggestionsEnabled = this[KEY_SMART_SUGGESTIONS] ?: true,
             nextWordPredictionEnabled = this[KEY_NEXT_WORD_PRED] ?: true,
             autoSpellCorrectionEnabled = this[KEY_AUTO_SPELL] ?: true,
-            sentenceCorrectionEnabled = this[KEY_SENTENCE_CORRECTION] ?: false,
-            grammarCorrectionEnabled = this[KEY_GRAMMAR_CORRECTION] ?: false
+            sentenceCorrectionEnabled = this[KEY_SENTENCE_CORRECTION] ?: true,
+            grammarCorrectionEnabled = this[KEY_GRAMMAR_CORRECTION] ?: true,
+            summarizationEnabled = this[KEY_SUMMARIZATION] ?: true,
+            translationEnabled = this[KEY_TRANSLATION] ?: true,
+            voiceTypingEnabled = this[KEY_VOICE_TYPING] ?: true,
+            translationSourceCode = this[KEY_TRANSLATE_SRC] ?: "en",
+            translationTargetCode = this[KEY_TRANSLATE_TGT] ?: "hi"
         )
 
         return BasicKeyboardSettings(
@@ -269,6 +279,11 @@ class DataStoreSettingsRepository(
         val KEY_AUTO_SPELL = booleanPreferencesKey("ai_auto_spell")
         val KEY_SENTENCE_CORRECTION = booleanPreferencesKey("ai_sentence_correction")
         val KEY_GRAMMAR_CORRECTION = booleanPreferencesKey("ai_grammar_correction")
+        val KEY_SUMMARIZATION = booleanPreferencesKey("ai_summarization")
+        val KEY_TRANSLATION = booleanPreferencesKey("ai_translation")
+        val KEY_VOICE_TYPING = booleanPreferencesKey("ai_voice_typing")
+        val KEY_TRANSLATE_SRC = stringPreferencesKey("ai_translate_src")
+        val KEY_TRANSLATE_TGT = stringPreferencesKey("ai_translate_tgt")
         val KEY_INCOGNITO = booleanPreferencesKey("incognito_mode")
     }
 }

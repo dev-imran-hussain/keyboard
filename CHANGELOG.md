@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.0-phase7] — 2026-12-08
+### Added
+- **Phase 7 — Optional Advanced AI & Voice Typing:**
+  - Added `OfflineGrammarAndSentenceEngine` (`GrammarEngine` & `SentenceCorrectionEngine`) with issue explanations, meaning-preserving fixes, and strict enable/privacy gating.
+  - Integrated LiteRT (`com.google.ai.edge.litert:litert:1.0.1`) and `LiteRtModelManager` with SAF `.tflite` import, SHA-256 verification, 256 MB free-RAM guard, lazy loading, 90s idle auto-unload, and `onFinishInputView`/`onTrimMemory` cleanup.
+  - Added `ModelDownloadWorker` (`androidx.work:work-runtime-ktx:2.10.0`) for optional user-initiated HTTPS model downloads with `Range` resume and SHA-256 verification (no Retrofit/OkHttp added).
+  - Implemented `LiteRtSummarizationEngine` (honestly reports `MODEL_NOT_INSTALLED` unless an optional summarization model is imported/verified).
+  - Integrated ML Kit On-Device Translation (`com.google.mlkit:translate:17.0.3`) via `MlKitTranslationEngine` supporting explicit pack downloads/deletions and strictly offline translation once downloaded.
+  - Implemented `AndroidVoiceRecognitionEngine` (`createOnDeviceSpeechRecognizer` on API 31+ / offline preference fallback) + `PermissionProxyActivity` for user-initiated `RECORD_AUDIO` permission handling.
+  - Added `PanelMode.AI_ASSISTANT` (`✨`) and `🎙` Voice button to `ToolbarSuggestionView`, `ProductivityPanelHost`, and `KeyboardService` (with explicit Accept & Replace / Discard preview—never auto-replacing text).
+  - Upgraded `IntelligenceSettingsScreen` with all 8 independent AI toggles and **Model Manager** (LiteRT import/HTTPS download/delete, ML Kit translation packs, Voice readiness).
+  - Added `OfflineGrammarAndSentenceEngineTest`; verified `.\gradlew.bat assembleDebug test` (`42` distinct unit test cases / `66` variant executions passing).
+
 ## [0.6.0-phase6] — 2026-12-08
 ### Added
 - **Phase 6 — Offline Intelligence (Lightweight Tier):**

@@ -1,7 +1,9 @@
 package com.fastkeyboard.ime
 
+import android.Manifest
 import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,7 +14,11 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.fastkeyboard.intelligence.AiResult
+import com.fastkeyboard.intelligence.UnavailabilityReason
+import com.fastkeyboard.intelligence.VoiceState
 import com.fastkeyboard.core.model.BuiltInThemes
 import com.fastkeyboard.core.model.ClipboardItem
 import com.fastkeyboard.core.model.CustomShortcutItem
@@ -77,11 +83,16 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     private var suggestionJob: Job? = null
     private var themeLoadJob: Job? = null
     private var clipboardLoadJob: Job? = null
+    private var aiAssistantJob: Job? = null
+    private var voiceJob: Job? = null
 
     private var activeAlternateOptions: List<String> = emptyList()
     private var selectedAlternateIndex: Int = 0
     private var latestSuggestions: List<SuggestionChip> = emptyList()
     private var pendingShortcut: CustomShortcutItem? = null
+    private var isVoiceListening: Boolean = false
+    private var voiceLastPartial: String = ""
+    private var aiPanelState: ProductivityPanelHost.AiPanelState = ProductivityPanelHost.AiPanelState()
 
     private var inlineSearchActive: Boolean = false
     private var inlineSearchQuery: String = ""
@@ -119,6 +130,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 stateMachine.toggleNumberPad()
             },
             onTogglePanelClick = { mode -> onSwitchPanel(mode) },
+            onVoiceClick = { toggleVoiceTyping() },
             onOpenThemesClick = { openSettingsTab("themes") },
             onDismissSuggestionsClick = {
                 suggestionJob?.cancel()
@@ -276,10 +288,15 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         activeAlternateOptions = emptyList()
         inlineSearchActive = false
         inlineSearchQuery = ""
+        stopVoiceListening()
+        aiAssistantJob?.cancel()
         clearComposingState()
         keyboardView?.resetTouches()
         stateMachine.onFinishSession()
         activeEngine().resetComposition()
+        serviceScope?.launch {
+            deps.modelManager?.unloadAllHeavyModels()
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -292,14 +309,19 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             releaseCachedBitmap()
+            serviceScope?.launch {
+                deps.modelManager?.unloadAllHeavyModels()
+            }
         }
     }
 
     override fun onDestroy() {
         clipboardMonitor.destroy()
+        stopVoiceListening()
         suggestionJob?.cancel()
         themeLoadJob?.cancel()
         clipboardLoadJob?.cancel()
+        aiAssistantJob?.cancel()
         serviceScope?.cancel()
         serviceScope = null
         toolbarView = null
@@ -534,6 +556,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 deps.localGifRepository.gifs.value,
                 stateMachine.state.value.supportsGifContent
             )
+            PanelMode.AI_ASSISTANT -> refreshAiPanelSource()
             PanelMode.KAOMOJI_SYMBOLS,
             PanelMode.NONE -> Unit
         }
@@ -624,6 +647,116 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
     override fun onOpenSettingsProductivity() {
         openSettingsTab("productivity")
+    }
+
+    override fun onRunAiGrammar() {
+        runAiTask(title = "Grammar Suggestion") { source, lang, privacyOk ->
+            val ai = deps.settingsRepository.settings.value.ai
+            when (val res = deps.grammarEngine.checkGrammar(source, lang, ai.grammarCorrectionEnabled, privacyOk)) {
+                is AiResult.Success -> AiTaskOutput(
+                    text = res.value.corrected,
+                    notes = res.value.issues.map { it.message }
+                )
+                is AiResult.Unavailable -> AiTaskOutput(unavailable = res.reason, detail = res.detail)
+                is AiResult.Error -> AiTaskOutput(errorMsg = res.message)
+            }
+        }
+    }
+
+    override fun onRunAiSentenceCorrection() {
+        runAiTask(title = "Sentence Improvement") { source, lang, privacyOk ->
+            val ai = deps.settingsRepository.settings.value.ai
+            when (val res = deps.sentenceCorrectionEngine.correctSentence(source, lang, ai.sentenceCorrectionEnabled, privacyOk)) {
+                is AiResult.Success -> AiTaskOutput(text = res.value.corrected, notes = res.value.notes)
+                is AiResult.Unavailable -> AiTaskOutput(unavailable = res.reason, detail = res.detail)
+                is AiResult.Error -> AiTaskOutput(errorMsg = res.message)
+            }
+        }
+    }
+
+    override fun onRunAiSummarize() {
+        val summarizer = deps.summarizationEngine
+        if (summarizer == null) {
+            aiPanelState = aiPanelState.copy(
+                unavailableMessage = "Optional summarization model is not installed. Open Model Manager to import one.",
+                showOpenModelManager = true
+            )
+            panelHost?.updateAiState(aiPanelState)
+            return
+        }
+        runAiTask(title = "Offline Summary") { source, _, privacyOk ->
+            val ai = deps.settingsRepository.settings.value.ai
+            when (val res = summarizer.summarize(source, ai.summarizationEnabled, privacyOk)) {
+                is AiResult.Success -> AiTaskOutput(text = res.value)
+                is AiResult.Unavailable -> AiTaskOutput(unavailable = res.reason, detail = res.detail)
+                is AiResult.Error -> AiTaskOutput(errorMsg = res.message)
+            }
+        }
+    }
+
+    override fun onRunAiTranslate() {
+        runAiTask(title = "Offline Translation") { source, _, privacyOk ->
+            val ai = deps.settingsRepository.settings.value.ai
+            when (
+                val res = deps.translationEngine.translate(
+                    text = source,
+                    sourceCode = ai.translationSourceCode,
+                    targetCode = ai.translationTargetCode,
+                    enabled = ai.translationEnabled,
+                    privacyAllowed = privacyOk
+                )
+            ) {
+                is AiResult.Success -> AiTaskOutput(text = res.value)
+                is AiResult.Unavailable -> AiTaskOutput(unavailable = res.reason, detail = res.detail)
+                is AiResult.Error -> AiTaskOutput(errorMsg = res.message)
+            }
+        }
+    }
+
+    override fun onSwapTranslationLanguages() {
+        deps.settingsRepository.update { cur ->
+            cur.copy(
+                ai = cur.ai.copy(
+                    translationSourceCode = cur.ai.translationTargetCode,
+                    translationTargetCode = cur.ai.translationSourceCode
+                )
+            )
+        }
+        val ai = deps.settingsRepository.settings.value.ai
+        aiPanelState = aiPanelState.copy(
+            sourceLangCode = ai.translationSourceCode,
+            targetLangCode = ai.translationTargetCode
+        )
+        panelHost?.updateAiState(aiPanelState)
+    }
+
+    override fun onAcceptAiSuggestion(
+        replacement: String,
+        replaceSelectionOnly: Boolean,
+        replaceCharCount: Int
+    ) {
+        if (replaceSelectionOnly) {
+            inputController.commitText(replacement, 1)
+        } else {
+            inputController.replaceTextBeforeCursor(replaceCharCount, replacement)
+        }
+        aiPanelState = aiPanelState.copy(resultText = null, resultTitle = null, notes = emptyList())
+        refreshAiPanelSource()
+    }
+
+    override fun onDiscardAiSuggestion() {
+        aiPanelState = aiPanelState.copy(
+            resultText = null,
+            resultTitle = null,
+            notes = emptyList(),
+            unavailableMessage = null,
+            showOpenModelManager = false
+        )
+        panelHost?.updateAiState(aiPanelState)
+    }
+
+    override fun onOpenModelManager() {
+        openSettingsTab("ai")
     }
 
     // --- Internal Logic ---
@@ -1054,8 +1187,164 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             newPanelMode = state.panelMode,
             numberPadActive = state.keyboardMode == KeyboardMode.NUMBER_PAD,
             passwordField = state.isPasswordField,
-            incognito = state.isIncognito
+            incognito = state.isIncognito,
+            voiceListening = isVoiceListening
         )
+    }
+
+    private data class AiTaskOutput(
+        val text: String? = null,
+        val notes: List<String> = emptyList(),
+        val unavailable: UnavailabilityReason? = null,
+        val detail: String = "",
+        val errorMsg: String? = null
+    )
+
+    private fun refreshAiPanelSource() {
+        val selected = inputController.getSelectedText()?.toString().orEmpty()
+        val before = if (selected.isNotEmpty()) selected else inputController.getTextBeforeCursor(350).toString()
+        val ai = deps.settingsRepository.settings.value.ai
+        aiPanelState = ProductivityPanelHost.AiPanelState(
+            sourceText = before,
+            isFromSelection = selected.isNotEmpty(),
+            sourceLangCode = ai.translationSourceCode,
+            targetLangCode = ai.translationTargetCode
+        )
+        panelHost?.updateAiState(aiPanelState)
+    }
+
+    private fun runAiTask(
+        title: String,
+        block: suspend (String, LanguageId, Boolean) -> AiTaskOutput
+    ) {
+        refreshAiPanelSource()
+        val source = aiPanelState.sourceText
+        val lang = stateMachine.state.value.activeLanguage
+        val privacyOk = deps.privacyController.activePolicy.value.allowHeavyAi
+        val scope = serviceScope ?: return
+
+        aiAssistantJob?.cancel()
+        aiPanelState = aiPanelState.copy(
+            isLoading = true,
+            resultText = null,
+            unavailableMessage = null,
+            showOpenModelManager = false
+        )
+        panelHost?.updateAiState(aiPanelState)
+
+        aiAssistantJob = scope.launch {
+            val out = withContext(deps.dispatchers.default) {
+                block(source, lang, privacyOk)
+            }
+            val unavailableText = when (out.unavailable) {
+                UnavailabilityReason.FEATURE_DISABLED -> "This AI feature is turned OFF in AI Settings."
+                UnavailabilityReason.PRIVACY_RESTRICTED -> "Disabled in Password or Incognito mode."
+                UnavailabilityReason.MODEL_NOT_INSTALLED -> out.detail.ifBlank { "Required offline model is not installed yet." }
+                UnavailabilityReason.LOW_MEMORY_DEVICE -> "Device free memory is too low to load this model safely."
+                UnavailabilityReason.OFFLINE_VOICE_MODEL_MISSING -> "Offline voice model unavailable on this device."
+                UnavailabilityReason.EMPTY_INPUT -> "Type or select some text first."
+                null -> out.errorMsg
+            }
+            aiPanelState = aiPanelState.copy(
+                isLoading = false,
+                resultTitle = title,
+                resultText = out.text,
+                notes = out.notes,
+                unavailableMessage = unavailableText,
+                showOpenModelManager = out.unavailable == UnavailabilityReason.MODEL_NOT_INSTALLED
+            )
+            panelHost?.updateAiState(aiPanelState)
+        }
+    }
+
+    private fun toggleVoiceTyping() {
+        if (isVoiceListening) {
+            stopVoiceListening()
+            return
+        }
+        val settings = deps.settingsRepository.settings.value
+        if (!settings.ai.voiceTypingEnabled) {
+            Toast.makeText(this, "Voice Typing is disabled in AI Settings", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (stateMachine.state.value.isPasswordField) {
+            Toast.makeText(this, "Voice Typing is disabled in password fields", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val voiceEngine = deps.voiceRecognitionEngine
+        if (voiceEngine == null) {
+            Toast.makeText(this, "Voice engine unavailable", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val hasMicPermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasMicPermission) {
+            val intent = Intent().apply {
+                setClassName(packageName, "com.fastkeyboard.ui.PermissionProxyActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { startActivity(intent) }
+            return
+        }
+
+        voiceLastPartial = ""
+        isVoiceListening = true
+        updateToolbarNow()
+        val scope = serviceScope ?: return
+        val lang = stateMachine.state.value.activeLanguage
+        voiceJob = scope.launch {
+            voiceEngine.startListening(lang).collectLatest { state ->
+                when (state) {
+                    is VoiceState.Listening -> {
+                        isVoiceListening = true
+                        updateToolbarNow()
+                    }
+                    is VoiceState.Partial -> {
+                        voiceLastPartial = state.text
+                        inputController.setComposingText(state.text, 1)
+                    }
+                    is VoiceState.Final -> {
+                        inputController.commitText("${state.text} ", 1)
+                        voiceLastPartial = ""
+                        isVoiceListening = false
+                        updateToolbarNow()
+                    }
+                    is VoiceState.Unavailable -> {
+                        Toast.makeText(this@KeyboardService, state.reason, Toast.LENGTH_LONG).show()
+                        stopVoiceListening()
+                    }
+                    is VoiceState.Error -> {
+                        Toast.makeText(this@KeyboardService, state.message, Toast.LENGTH_SHORT).show()
+                        stopVoiceListening()
+                    }
+                    is VoiceState.Idle -> {
+                        if (voiceLastPartial.isNotBlank()) {
+                            inputController.commitText("$voiceLastPartial ", 1)
+                            voiceLastPartial = ""
+                        }
+                        isVoiceListening = false
+                        updateToolbarNow()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopVoiceListening() {
+        if (isVoiceListening) {
+            deps.voiceRecognitionEngine?.stopListening()
+        }
+        voiceJob?.cancel()
+        voiceJob = null
+        if (voiceLastPartial.isNotBlank()) {
+            inputController.finishComposingText()
+            voiceLastPartial = ""
+        }
+        isVoiceListening = false
+        updateToolbarNow()
     }
 
     private fun activeEngine(): LanguageEngine {

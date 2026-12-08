@@ -53,7 +53,28 @@ class ProductivityPanelHost(
         fun onLoadMoreClipboard()
         fun onSendGif(item: LocalGifItem)
         fun onOpenSettingsProductivity()
+        fun onRunAiGrammar()
+        fun onRunAiSentenceCorrection()
+        fun onRunAiSummarize()
+        fun onRunAiTranslate()
+        fun onSwapTranslationLanguages()
+        fun onAcceptAiSuggestion(replacement: String, replaceSelectionOnly: Boolean, replaceCharCount: Int)
+        fun onDiscardAiSuggestion()
+        fun onOpenModelManager()
     }
+
+    data class AiPanelState(
+        val sourceText: String = "",
+        val isFromSelection: Boolean = false,
+        val sourceLangCode: String = "en",
+        val targetLangCode: String = "hi",
+        val isLoading: Boolean = false,
+        val resultTitle: String? = null,
+        val resultText: String? = null,
+        val notes: List<String> = emptyList(),
+        val unavailableMessage: String? = null,
+        val showOpenModelManager: Boolean = false
+    )
 
     private val density = context.resources.displayMetrics.density
     private var theme = KeyboardThemeTokens.DefaultDark
@@ -82,6 +103,7 @@ class ProductivityPanelHost(
     private var timePreset: DateFormatPreset = DateFormatPreset.TIME_12
     private var localGifs: List<LocalGifItem> = emptyList()
     private var supportsGifContent: Boolean = false
+    private var aiPanelState: AiPanelState = AiPanelState()
 
     init {
         orientation = VERTICAL
@@ -191,6 +213,11 @@ class ProductivityPanelHost(
         if (activePanel == PanelMode.GIF) renderCurrentPanel()
     }
 
+    fun updateAiState(newState: AiPanelState) {
+        aiPanelState = newState
+        if (activePanel == PanelMode.AI_ASSISTANT) renderCurrentPanel()
+    }
+
     private fun renderCurrentPanel() {
         if (activePanel == PanelMode.NONE) return
         rebuildHeaderTabs()
@@ -202,6 +229,7 @@ class ProductivityPanelHost(
             PanelMode.CLIPBOARD -> renderClipboardPanel()
             PanelMode.SNIPPETS -> renderSnippetsPanel()
             PanelMode.GIF -> renderGifPanel()
+            PanelMode.AI_ASSISTANT -> renderAiAssistantPanel()
             PanelMode.NONE -> Unit
         }
     }
@@ -223,6 +251,9 @@ class ProductivityPanelHost(
         })
         headerBar.addView(makeTabChip("Snippets", selected = activePanel == PanelMode.SNIPPETS) {
             callbacks.onSwitchPanel(PanelMode.SNIPPETS)
+        })
+        headerBar.addView(makeTabChip("AI", selected = activePanel == PanelMode.AI_ASSISTANT) {
+            callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
         })
     }
 
@@ -480,6 +511,76 @@ class ProductivityPanelHost(
             contentColumn.addView(tile, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dp(2), dp(3), dp(2), dp(3))
             })
+        }
+    }
+
+    private fun renderAiAssistantPanel() {
+        val state = aiPanelState
+        val sourceHeader = if (state.isFromSelection) "Selected text:" else "Recent text before cursor:"
+        contentColumn.addView(makeSectionLabel(sourceHeader))
+        val preview = if (state.sourceText.isBlank()) {
+            "(Type or select text in the app to analyze offline)"
+        } else {
+            state.sourceText
+        }
+        contentColumn.addView(makeInfoText(preview))
+
+        val actionRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        actionRow.addView(makeKeyTile("Grammar") { callbacks.onRunAiGrammar() },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        actionRow.addView(makeKeyTile("Improve") { callbacks.onRunAiSentenceCorrection() },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        actionRow.addView(makeKeyTile("Summarize") { callbacks.onRunAiSummarize() },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        actionRow.addView(makeKeyTile("${state.sourceLangCode.uppercase()}→${state.targetLangCode.uppercase()}") {
+            callbacks.onRunAiTranslate()
+        }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        contentColumn.addView(actionRow)
+
+        val utilRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        utilRow.addView(makeTabChip("Swap ${state.sourceLangCode.uppercase()}↔${state.targetLangCode.uppercase()}", false) {
+            callbacks.onSwapTranslationLanguages()
+        })
+        utilRow.addView(makeTabChip("Model Manager", false) {
+            callbacks.onOpenModelManager()
+        })
+        contentColumn.addView(utilRow)
+
+        if (state.isLoading) {
+            contentColumn.addView(makeInfoText("Running offline AI analysis..."))
+            return
+        }
+
+        val unavailable = state.unavailableMessage
+        if (unavailable != null) {
+            contentColumn.addView(makeInfoText(unavailable))
+            if (state.showOpenModelManager) {
+                contentColumn.addView(makeTabChip("Open Model Manager", true) {
+                    callbacks.onOpenModelManager()
+                })
+            }
+            return
+        }
+
+        val result = state.resultText
+        if (result != null) {
+            contentColumn.addView(makeSectionLabel(state.resultTitle ?: "Suggested Result"))
+            val resultBox = makeKeyTile(result) {}
+            resultBox.maxLines = 4
+            contentColumn.addView(resultBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(2), dp(3), dp(2), dp(3))
+            })
+            state.notes.take(3).forEach { note ->
+                contentColumn.addView(makeInfoText("• $note"))
+            }
+            val confirmRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+            confirmRow.addView(makeTabChip("Accept & Replace", true) {
+                callbacks.onAcceptAiSuggestion(result, state.isFromSelection, state.sourceText.length)
+            })
+            confirmRow.addView(makeTabChip("Discard", false) {
+                callbacks.onDiscardAiSuggestion()
+            })
+            contentColumn.addView(confirmRow)
         }
     }
 

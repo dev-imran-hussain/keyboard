@@ -88,6 +88,10 @@ import com.fastkeyboard.data.productivity.SnippetRepository
 import com.fastkeyboard.data.profiles.ProfileRepository
 import com.fastkeyboard.data.themes.InMemoryThemeRepository
 import com.fastkeyboard.data.themes.ThemeRepository
+import com.fastkeyboard.intelligence.MlKitTranslationEngine
+import com.fastkeyboard.intelligence.ModelManager
+import com.fastkeyboard.intelligence.TranslationEngine
+import com.fastkeyboard.intelligence.VoiceRecognitionEngine
 import com.fastkeyboard.language.LanguagePackRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -107,7 +111,10 @@ data class SettingsDependencies(
     val shortcutRepository: ShortcutRepository,
     val quickContactRepository: QuickContactRepository,
     val localGifRepository: LocalGifRepository,
-    val modelRepository: ModelRepository
+    val modelRepository: ModelRepository,
+    val modelManager: ModelManager? = null,
+    val translationEngine: TranslationEngine = MlKitTranslationEngine(),
+    val voiceRecognitionEngine: VoiceRecognitionEngine? = null
 )
 
 private enum class SettingsTab(val label: String) {
@@ -300,7 +307,11 @@ private fun FastKeyboardSettingsApp(
                 )
                 SettingsTab.AI -> IntelligenceSettingsScreen(
                     settingsRepository = deps.settingsRepository,
-                    modelRepository = deps.modelRepository
+                    modelRepository = deps.modelRepository,
+                    modelManager = deps.modelManager,
+                    translationEngine = deps.translationEngine,
+                    voiceRecognitionEngine = deps.voiceRecognitionEngine,
+                    onShowMessage = showMessage
                 )
                 SettingsTab.SETTINGS -> LanguagesAndProfilesContainer(
                     settingsRepository = deps.settingsRepository,

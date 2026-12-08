@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 
 /**
  * Lightweight Canvas-rendered toolbar and suggestion/transliteration/shortcut strip.
- * Idle bar exposes: Language switch, 123 Number Pad, Emoji/Kaomoji/GIF, Clipboard/Snippets, and Themes.
+ * Idle bar exposes: Language switch, 123 Number Pad, Emoji, Clipboard, AI Assistant, Mic, and Themes.
  */
 @SuppressLint("ViewConstructor")
 class ToolbarSuggestionView(
@@ -25,6 +25,7 @@ class ToolbarSuggestionView(
     private val onLanguageCycleClick: () -> Unit,
     private val onToggleNumberPadClick: () -> Unit,
     private val onTogglePanelClick: (PanelMode) -> Unit,
+    private val onVoiceClick: () -> Unit,
     private val onOpenThemesClick: () -> Unit,
     private val onDismissSuggestionsClick: () -> Unit,
     private val onSuggestionClick: (SuggestionChip) -> Unit
@@ -42,12 +43,7 @@ class ToolbarSuggestionView(
     private val chipTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
-        textSize = 13f * density
-    }
-    private val badgeTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.DEFAULT
-        textSize = 10.5f * density
+        textSize = 12.5f * density
     }
 
     private data class ToolbarActionButton(
@@ -59,7 +55,8 @@ class ToolbarSuggestionView(
 
     private val chipRects = ArrayList<Pair<RectF, SuggestionChip>>(3)
     private val dismissSuggestionsRect = RectF()
-    private val idleButtons = ArrayList<ToolbarActionButton>(5)
+    private val voiceBannerRect = RectF()
+    private val idleButtons = ArrayList<ToolbarActionButton>(7)
 
     private var suggestions: List<SuggestionChip> = emptyList()
     private var activeLanguage: LanguageId = LanguageId.ENGLISH
@@ -67,6 +64,7 @@ class ToolbarSuggestionView(
     private var isNumberPadActive: Boolean = false
     private var isPasswordField: Boolean = false
     private var isIncognito: Boolean = false
+    private var isVoiceListening: Boolean = false
 
     init {
         isFocusable = false
@@ -80,10 +78,8 @@ class ToolbarSuggestionView(
         primaryChipBgPaint.color = (newTheme.accentColor and 0x00FFFFFF) or (0x44 shl 24)
         dividerPaint.color = newTheme.keyBorderColor
         chipTextPaint.color = newTheme.keyTextColor
-        badgeTextPaint.color = newTheme.functionalKeyTextColor
         val tf = customTypeface ?: Typeface.DEFAULT
         chipTextPaint.typeface = Typeface.create(tf, Typeface.BOLD)
-        badgeTextPaint.typeface = tf
         invalidate()
     }
 
@@ -93,7 +89,8 @@ class ToolbarSuggestionView(
         newPanelMode: PanelMode,
         numberPadActive: Boolean,
         passwordField: Boolean,
-        incognito: Boolean
+        incognito: Boolean,
+        voiceListening: Boolean = false
     ) {
         activeLanguage = newLanguage
         suggestions = if (passwordField) emptyList() else newSuggestions.take(3)
@@ -101,6 +98,7 @@ class ToolbarSuggestionView(
         isNumberPadActive = numberPadActive
         isPasswordField = passwordField
         isIncognito = incognito
+        isVoiceListening = voiceListening
         recomputeRects()
         invalidate()
     }
@@ -123,6 +121,18 @@ class ToolbarSuggestionView(
 
         val baseline = -(chipTextPaint.ascent() + chipTextPaint.descent()) / 2f
         val radius = theme.cornerRadiusDp * density
+
+        if (isVoiceListening && !voiceBannerRect.isEmpty) {
+            canvas.drawRoundRect(voiceBannerRect, radius, radius, primaryChipBgPaint)
+            canvas.drawRoundRect(voiceBannerRect, radius, radius, dividerPaint)
+            canvas.drawText(
+                "🎙 Listening... Tap to Stop",
+                voiceBannerRect.centerX(),
+                voiceBannerRect.centerY() + baseline,
+                chipTextPaint
+            )
+            return
+        }
 
         if (chipRects.isNotEmpty()) {
             for (i in chipRects.indices) {
@@ -157,6 +167,10 @@ class ToolbarSuggestionView(
         if (event.actionMasked == MotionEvent.ACTION_UP) {
             val x = event.x
             val y = event.y
+            if (isVoiceListening && voiceBannerRect.contains(x, y)) {
+                onVoiceClick()
+                return true
+            }
             if (chipRects.isNotEmpty()) {
                 if (!dismissSuggestionsRect.isEmpty && dismissSuggestionsRect.contains(x, y)) {
                     onDismissSuggestionsClick()
@@ -185,11 +199,17 @@ class ToolbarSuggestionView(
     private fun recomputeRects() {
         chipRects.clear()
         dismissSuggestionsRect.setEmpty()
+        voiceBannerRect.setEmpty()
         idleButtons.clear()
         if (width <= 0 || height <= 0) return
 
-        val padX = 5f * density
+        val padX = 4f * density
         val padY = 5f * density
+
+        if (isVoiceListening) {
+            voiceBannerRect.set(padX, padY, width - padX, height - padY)
+            return
+        }
 
         if (suggestions.isNotEmpty()) {
             val closeWidth = 30f * density
@@ -206,8 +226,8 @@ class ToolbarSuggestionView(
         }
 
         val statusPrefix = when {
-            isPasswordField -> "🔒 "
-            isIncognito -> "🕶 "
+            isPasswordField -> "🔒"
+            isIncognito -> "🕶"
             else -> ""
         }
         val items = listOf(
@@ -221,7 +241,12 @@ class ToolbarSuggestionView(
                 val next = if (activePanel == PanelMode.CLIPBOARD) PanelMode.NONE else PanelMode.CLIPBOARD
                 onTogglePanelClick(next)
             },
-            Triple("Themes", false) { onOpenThemesClick() }
+            Triple("✨", activePanel == PanelMode.AI_ASSISTANT) {
+                val next = if (activePanel == PanelMode.AI_ASSISTANT) PanelMode.NONE else PanelMode.AI_ASSISTANT
+                onTogglePanelClick(next)
+            },
+            Triple("🎙", false) { onVoiceClick() },
+            Triple("🎨", false) { onOpenThemesClick() }
         )
 
         val totalGap = padX * (items.size + 1)

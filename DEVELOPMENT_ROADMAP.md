@@ -48,8 +48,9 @@
 - **Status:** Implemented across `:core`, `:data`, `:intelligence`, `:ime`, `:ui`, and `:app` with Room `MIGRATION_2_3` & schema `3.json`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `38` distinct unit test cases passing). Real-device prediction/latency profiling remains pending device attachment.
 - **Exit Gate:** Predictions return in `< 5 ms` off main thread; cancellation prevents stale chips; password/incognito fields suppress all suggestions/learning.
 
-### Phase 7 — Optional Advanced AI & Voice Typing
-- **Scope:** `ModelManager` (SHA-256 verification, RAM guard, lazy load, 90s idle unload, WorkManager optional download/SAF local import/delete UI in Model Manager), LiteRT adapters for optional Sentence Correction, Grammar Correction, and Summarization, ML Kit On-Device Translation adapter, `VoiceRecognitionEngine` (`createOnDeviceSpeechRecognizer` on API 31+ / offline check + `PermissionProxyActivity` for `RECORD_AUDIO`).
+### Phase 7 — Optional Advanced AI & Voice Typing — **BUILD & UNIT TESTS VERIFIED**
+- **Scope:** `ModelManager` (SHA-256 verification, RAM guard, lazy load, 90s idle unload, WorkManager optional HTTPS download/SAF local import/delete UI in Model Manager), offline `GrammarEngine` & `SentenceCorrectionEngine`, LiteRT `SummarizationEngine`, ML Kit On-Device `TranslationEngine`, `VoiceRecognitionEngine` (`createOnDeviceSpeechRecognizer` on API 31+ / offline check + `PermissionProxyActivity` for `RECORD_AUDIO`).
+- **Status:** Implemented across `:core`, `:data`, `:intelligence`, `:ime`, `:ui`, and `:app`; `.\gradlew.bat assembleDebug test` verified (`app-debug.apk` + `42` distinct unit test cases passing). Real-device ML Kit translation downloads, LiteRT `.tflite` inference, and on-device speech recognition tests remain pending device attachment.
 - **Exit Gate:** All AI features cleanly report `Unavailable` when models are absent or RAM is low; offline mode works with zero crashes; voice stops cleanly on `onFinishInputView`.
 
 ### Phase 8 — Advanced Keyboard Modes
