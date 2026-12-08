@@ -22,15 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContactMail
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.GifBox
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -272,7 +268,7 @@ private fun ClipboardManagerSection(
             when {
                 isLoading && entries.isEmpty() -> {
                     StatePlaceholderCard(
-                        icon = Icons.Rounded.ContentPaste,
+                        icon = AppIcons.ContentPaste,
                         title = "Loading clipboard history",
                         description = "Reading encrypted local storage...",
                         isLoading = true
@@ -280,7 +276,7 @@ private fun ClipboardManagerSection(
                 }
                 entries.isEmpty() -> {
                     StatePlaceholderCard(
-                        icon = Icons.Rounded.ContentPaste,
+                        icon = AppIcons.ContentPaste,
                         title = if (searchQuery.isBlank()) "Clipboard vault is empty" else "No matching clips",
                         description = if (searchQuery.isBlank()) {
                             "Text you copy while Mykeyboard is active will appear here for fast pinning and pasting."
@@ -343,7 +339,7 @@ private fun ClipboardManagerSection(
                                     modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.PushPin,
+                                        imageVector = AppIcons.PushPin,
                                         contentDescription = if (item.isPinned) "Unpin clip" else "Pin clip",
                                         tint = if (item.isPinned) {
                                             MaterialTheme.colorScheme.primary
@@ -460,7 +456,7 @@ private fun SnippetsAndShortcutsSection(
                 )
                 if (snippets.isEmpty()) {
                     StatePlaceholderCard(
-                        icon = Icons.Rounded.Bolt,
+                        icon = AppIcons.Bolt,
                         title = "No snippets saved",
                         description = "Create reusable replies, addresses, or greetings for instant insertion.",
                         actionLabel = "Create Snippet",
@@ -539,7 +535,7 @@ private fun SnippetsAndShortcutsSection(
                 )
                 if (shortcuts.isEmpty()) {
                     StatePlaceholderCard(
-                        icon = Icons.Rounded.Bolt,
+                        icon = AppIcons.Bolt,
                         title = "No custom shortcuts",
                         description = "Add triggers with optional confirmation chips to prevent accidental expansions.",
                         actionLabel = "Add Shortcut",
@@ -839,7 +835,7 @@ private fun ContactsAndDateSection(
                 )
                 if (contacts.isEmpty()) {
                     StatePlaceholderCard(
-                        icon = Icons.Rounded.ContactMail,
+                        icon = AppIcons.ContactMail,
                         title = "No quick contacts configured",
                         description = "Store your work email or phone number locally for 1-tap pasting without granting Contacts permission.",
                         actionLabel = "Add Email or Phone",
@@ -1018,7 +1014,7 @@ private fun LocalGifManagerSection(
 
         if (gifs.isEmpty()) {
             StatePlaceholderCard(
-                icon = Icons.Rounded.GifBox,
+                icon = AppIcons.GifBox,
                 title = "No local GIFs imported yet",
                 description = "Tap below to choose a .gif file from your device storage.",
                 actionLabel = "Import from Device",

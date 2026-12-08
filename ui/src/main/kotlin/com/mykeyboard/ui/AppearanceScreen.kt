@@ -32,14 +32,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -283,7 +280,7 @@ fun AppearanceScreen(
                             .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(AppIcons.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Photo Theme", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -298,7 +295,7 @@ fun AppearanceScreen(
                             .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(AppIcons.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Colors & Style", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -365,7 +362,7 @@ fun AppearanceScreen(
                     )
                     if (themes.isEmpty()) {
                         StatePlaceholderCard(
-                            icon = Icons.Rounded.Palette,
+                            icon = AppIcons.Palette,
                             title = "No themes available",
                             description = "Create a custom photo theme or customize the default dark palette.",
                             actionLabel = "Create Photo Theme",
@@ -467,7 +464,7 @@ fun AppearanceScreen(
                                         },
                                         modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move ${tool.shortTitle} up")
+                                        Icon(AppIcons.ArrowUpward, contentDescription = "Move ${tool.shortTitle} up")
                                     }
                                     IconButton(
                                         enabled = idx < currentTools.lastIndex,
@@ -481,7 +478,7 @@ fun AppearanceScreen(
                                         },
                                         modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move ${tool.shortTitle} down")
+                                        Icon(AppIcons.ArrowDownward, contentDescription = "Move ${tool.shortTitle} down")
                                     }
                                     IconButton(
                                         enabled = currentTools.size > 1,

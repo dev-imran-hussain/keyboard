@@ -34,12 +34,9 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Vibration
+import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -94,22 +91,22 @@ enum class SettingsCategory(
     LANGUAGES(
         title = "Languages & Input",
         subtitle = "English, Hindi, Hinglish & Spacebar behavior",
-        icon = Icons.Rounded.Language
+        icon = AppIcons.Language
     ),
     PROFILES_AND_MODES(
         title = "Profiles & Form Factors",
         subtitle = "Saved profiles, One-Handed, Split, Floating & Gaming",
-        icon = Icons.Rounded.Devices
+        icon = AppIcons.Devices
     ),
     HAPTICS_AND_TIMING(
         title = "Haptics, Sound & Timing",
         subtitle = "Vibration intensity, audio volume, long-press & repeat",
-        icon = Icons.Rounded.Vibration
+        icon = AppIcons.Vibration
     ),
     PRIVACY(
         title = "Privacy & Data Hygiene",
         subtitle = "Incognito, clipboard retention & zero-telemetry guarantees",
-        icon = Icons.Rounded.Shield
+        icon = AppIcons.Shield
     ),
     ABOUT(
         title = "About & Architecture",

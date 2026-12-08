@@ -23,12 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.UploadFile
+import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -279,7 +275,7 @@ private fun AiFeatureTogglesSection(
             subtitle = "Listens only when you tap the Mic button; never activates in the background.",
             trailing = {
                 Icon(
-                    imageVector = Icons.Rounded.Mic,
+                    imageVector = AppIcons.Mic,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
@@ -337,7 +333,7 @@ private fun AiFeatureTogglesSection(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Grant Microphone Permission")
             }
@@ -405,7 +401,7 @@ private fun ModelManagerSection(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Import .tflite", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -417,7 +413,7 @@ private fun ModelManagerSection(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("HTTPS URL", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -425,7 +421,7 @@ private fun ModelManagerSection(
 
         if (models.isEmpty()) {
             StatePlaceholderCard(
-                icon = Icons.Rounded.AutoAwesome,
+                icon = AppIcons.AutoAwesome,
                 title = "No optional LiteRT models installed",
                 description = "Lightweight word prediction and grammar work out of the box. Import a .tflite model for summarization."
             )
@@ -491,7 +487,7 @@ private fun ModelManagerSection(
 
         if (isLoadingLangs) {
             StatePlaceholderCard(
-                icon = Icons.Rounded.Translate,
+                icon = AppIcons.Translate,
                 title = "Checking translation packs",
                 description = "Inspecting downloaded offline language models...",
                 isLoading = true

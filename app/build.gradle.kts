@@ -25,7 +25,28 @@ android {
         versionCode = 10
         versionName = "1.0.0-rc1"
 
+        resourceConfigurations += listOf("en", "hi")
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += listOf(
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/*.version",
+                "META-INF/proguard/*",
+                "**/*.kotlin_metadata",
+                "DebugProbesKt.bin"
+            )
+        }
     }
 
     signingConfigs {

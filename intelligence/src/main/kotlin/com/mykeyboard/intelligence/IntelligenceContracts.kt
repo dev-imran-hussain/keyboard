@@ -86,6 +86,14 @@ interface PredictionEngine {
         maxResults: Int = 3
     ): List<SuggestionCandidate>
 
+    fun recordCommittedWord(
+        previousWord: String?,
+        committedWord: String,
+        language: LanguageId
+    ) = Unit
+
+    fun clearLearnedHistory() = Unit
+
     fun cancelPendingPrediction()
 }
 
@@ -97,6 +105,8 @@ interface SpellChecker {
         isMidSentenceCapitalized: Boolean = false,
         maxResults: Int = 3
     ): List<String>
+
+    fun getExactTypo(word: String, language: LanguageId): String? = null
 }
 
 interface GrammarEngine {

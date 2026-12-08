@@ -7,6 +7,7 @@ import kotlinx.coroutines.ensureActive
 /**
  * Offline Symmetric-Delete spell checker for English with proper-noun,
  * numeric, and URL/email preservation so unknown names are not mangled.
+ * Uses rolling 1D IntArray rows for low-GC Damerau-Levenshtein scoring.
  */
 class SymSpellChecker : SpellChecker {
 
@@ -31,6 +32,14 @@ class SymSpellChecker : SpellChecker {
         if (language != LanguageId.ENGLISH) return true
         if (shouldSkipWord(word, isMidSentenceCapitalized = false)) return true
         return dictionarySet.contains(word.lowercase())
+    }
+
+    override fun getExactTypo(word: String, language: LanguageId): String? {
+        if (language != LanguageId.ENGLISH || shouldSkipWord(word, isMidSentenceCapitalized = false)) {
+            return null
+        }
+        val hit = PredictionLexicons.commonEnglishTypos[word.lowercase()] ?: return null
+        return matchCase(word, hit)
     }
 
     override suspend fun getCorrections(
@@ -63,14 +72,13 @@ class SymSpellChecker : SpellChecker {
             deleteIndex[del]?.let { candidatePool.addAll(it) }
         }
 
-        val scored = candidatePool.mapNotNull { dictWord ->
+        val scored = ArrayList<Triple<String, Int, Int>>(candidatePool.size)
+        for (dictWord in candidatePool) {
             currentCoroutineContext().ensureActive()
             val dist = damerauLevenshtein(lower, dictWord, maxAllowed = 2)
             if (dist in 1..2) {
                 val freqRank = PredictionLexicons.englishRankMap[dictWord] ?: Int.MAX_VALUE
-                Triple(dictWord, dist, freqRank)
-            } else {
-                null
+                scored.add(Triple(dictWord, dist, freqRank))
             }
         }
 
@@ -104,27 +112,33 @@ class SymSpellChecker : SpellChecker {
         if (kotlin.math.abs(a.length - b.length) > maxAllowed) return maxAllowed + 1
         val n = a.length
         val m = b.length
-        val dp = Array(n + 1) { IntArray(m + 1) }
-        for (i in 0..n) dp[i][0] = i
-        for (j in 0..m) dp[0][j] = j
+        var prevPrev = IntArray(m + 1)
+        var prev = IntArray(m + 1) { it }
+        var curr = IntArray(m + 1)
 
         for (i in 1..n) {
-            var rowMin = Int.MAX_VALUE
+            curr[0] = i
+            var rowMin = i
+            val aPrev = a[i - 1]
             for (j in 1..m) {
-                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                val cost = if (aPrev == b[j - 1]) 0 else 1
                 var best = minOf(
-                    dp[i - 1][j] + 1,
-                    dp[i][j - 1] + 1,
-                    dp[i - 1][j - 1] + cost
+                    prev[j] + 1,
+                    curr[j - 1] + 1,
+                    prev[j - 1] + cost
                 )
-                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
-                    best = minOf(best, dp[i - 2][j - 2] + 1)
+                if (i > 1 && j > 1 && aPrev == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    best = minOf(best, prevPrev[j - 2] + 1)
                 }
-                dp[i][j] = best
+                curr[j] = best
                 if (best < rowMin) rowMin = best
             }
             if (rowMin > maxAllowed) return maxAllowed + 1
+            val tmp = prevPrev
+            prevPrev = prev
+            prev = curr
+            curr = tmp
         }
-        return dp[n][m]
+        return prev[m]
     }
 }

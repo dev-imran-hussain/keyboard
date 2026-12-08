@@ -714,8 +714,25 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             }
 
             KeyType.SPACE -> {
+                val learningAllowed = deps.privacyController.activePolicy.value.allowLearningAndHistory && !currentState.isPasswordField
+                val beforeWords = if (learningAllowed) {
+                    extractLastTwoWords(inputController.getTextBeforeCursor(64))
+                } else {
+                    emptyList()
+                }
                 if (currentState.composingWord.isNotEmpty()) {
+                    val committedToken = latestSuggestions
+                        .firstOrNull { it.sourceComposing == currentState.composingWord && it.isTransliteration }
+                        ?.takeIf { deps.settingsRepository.settings.value.hinglishAutoConvertOnSpace && currentState.activeLanguage == LanguageId.HINGLISH }
+                        ?.text ?: currentState.composingWord
                     commitPendingHinglishBeforeDelimiter(" ")
+                    if (learningAllowed) {
+                        deps.predictionEngine.recordCommittedWord(
+                            previousWord = beforeWords.dropLast(1).lastOrNull(),
+                            committedWord = committedToken,
+                            language = currentState.activeLanguage
+                        )
+                    }
                     clearComposingState()
                     evaluateIntelligenceForCursor(currentState.isPasswordField)
                 } else {
@@ -723,6 +740,13 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     if (autoShortcut != null && tryExpandShortcut(autoShortcut, trailingSpace = true)) {
                         clearComposingState()
                     } else {
+                        if (learningAllowed && beforeWords.isNotEmpty()) {
+                            deps.predictionEngine.recordCommittedWord(
+                                previousWord = beforeWords.dropLast(1).lastOrNull(),
+                                committedWord = beforeWords.last(),
+                                language = currentState.activeLanguage
+                            )
+                        }
                         inputController.commitText(" ", 1)
                         pendingShortcut = null
                         evaluateIntelligenceForCursor(currentState.isPasswordField)
@@ -740,9 +764,27 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             }
 
             KeyType.ENTER -> {
+                val learningAllowed = deps.privacyController.activePolicy.value.allowLearningAndHistory && !currentState.isPasswordField
                 if (currentState.composingWord.isNotEmpty()) {
+                    val beforeWords = if (learningAllowed) extractLastTwoWords(inputController.getTextBeforeCursor(64)) else emptyList()
                     commitPendingHinglishBeforeDelimiter("")
+                    if (learningAllowed) {
+                        deps.predictionEngine.recordCommittedWord(
+                            previousWord = beforeWords.dropLast(1).lastOrNull(),
+                            committedWord = currentState.composingWord,
+                            language = currentState.activeLanguage
+                        )
+                    }
                     clearComposingState()
+                } else if (learningAllowed) {
+                    val beforeWords = extractLastTwoWords(inputController.getTextBeforeCursor(64))
+                    if (beforeWords.isNotEmpty()) {
+                        deps.predictionEngine.recordCommittedWord(
+                            previousWord = beforeWords.dropLast(1).lastOrNull(),
+                            committedWord = beforeWords.last(),
+                            language = currentState.activeLanguage
+                        )
+                    }
                 }
                 inputController.sendEnterKey()
             }
@@ -1331,27 +1373,20 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                         )
                     }
                     if (token.isNotEmpty()) {
+                        // 1. Exact known typo correction (e.g. teh -> the, plz -> please)
                         if (ai.autoSpellCorrectionEnabled && state.activeLanguage == LanguageId.ENGLISH && token.length >= 2) {
-                            val midSentenceCap = isMidSentenceCapitalized(before, token)
-                            val corrections = deps.spellChecker.getCorrections(
-                                word = token,
-                                language = state.activeLanguage,
-                                isMidSentenceCapitalized = midSentenceCap,
-                                maxResults = 2
-                            )
-                            corrections.forEach { corr ->
-                                if (none { it.text == corr }) {
-                                    add(
-                                        SuggestionChip(
-                                            text = corr,
-                                            sourceComposing = token,
-                                            isSpellingCorrection = true,
-                                            isPrimary = size == 0
-                                        )
+                            deps.spellChecker.getExactTypo(token, state.activeLanguage)?.let { exact ->
+                                add(
+                                    SuggestionChip(
+                                        text = exact,
+                                        sourceComposing = token,
+                                        isSpellingCorrection = true,
+                                        isPrimary = size == 0
                                     )
-                                }
+                                )
                             }
                         }
+                        // 2. Smart frequency + user-learned prefix completions
                         if (ai.smartWordSuggestionsEnabled) {
                             val completions = deps.predictionEngine.getCompletions(
                                 prefix = token,
@@ -1364,17 +1399,39 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                                         SuggestionChip(
                                             text = cand.text,
                                             sourceComposing = token,
-                                            isPrimary = false
+                                            isPrimary = size == 0
                                         )
                                     )
                                 }
                             }
                         }
-                    } else if (ai.nextWordPredictionEnabled && before.endsWith(" ")) {
-                        val prevWords = before.trim()
-                            .split(Regex("\\s+"))
-                            .filter { it.isNotEmpty() }
-                            .takeLast(2)
+                        // 3. Fuzzy edit-distance spelling suggestions to fill remaining slots
+                        if (ai.autoSpellCorrectionEnabled && state.activeLanguage == LanguageId.ENGLISH && token.length >= 2 && size < 3) {
+                            val midSentenceCap = isMidSentenceCapitalized(before, token)
+                            val corrections = deps.spellChecker.getCorrections(
+                                word = token,
+                                language = state.activeLanguage,
+                                isMidSentenceCapitalized = midSentenceCap,
+                                maxResults = 2
+                            )
+                            corrections.forEach { corr ->
+                                if (size < 3 && none { it.text.equals(corr, ignoreCase = false) }) {
+                                    add(
+                                        SuggestionChip(
+                                            text = corr,
+                                            sourceComposing = token,
+                                            isSpellingCorrection = true,
+                                            isPrimary = size == 0
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    } else if (
+                        ai.nextWordPredictionEnabled &&
+                        (before.isBlank() || before.last().isWhitespace() || before.last() in ".!?।,")
+                    ) {
+                        val prevWords = extractLastTwoWords(before)
                         val nextWords = deps.predictionEngine.predictNextWords(
                             previousWords = prevWords,
                             language = state.activeLanguage,
@@ -1424,10 +1481,28 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         var i = before.length - 1
         while (i >= 0) {
             val ch = before[i]
-            if (!ch.isLetterOrDigit() && ch != '_' && ch != '-') break
+            if (!ch.isLetterOrDigit() && ch != '_' && ch != '-' && ch != '\'') break
             i--
         }
         return before.subSequence(i + 1, before.length).toString()
+    }
+
+    private fun extractLastTwoWords(before: CharSequence): List<String> {
+        if (before.isEmpty()) return emptyList()
+        var end = before.length - 1
+        while (end >= 0 && before[end].isWhitespace()) end--
+        if (end < 0) return emptyList()
+        var start = end
+        while (start >= 0 && !before[start].isWhitespace()) start--
+        val last = before.subSequence(start + 1, end + 1).toString()
+
+        var end2 = start - 1
+        while (end2 >= 0 && before[end2].isWhitespace()) end2--
+        if (end2 < 0) return listOf(last)
+        var start2 = end2
+        while (start2 >= 0 && !before[start2].isWhitespace()) start2--
+        val prev = before.subSequence(start2 + 1, end2 + 1).toString()
+        return listOf(prev, last)
     }
 
     private fun applyThemeAsync(theme: ThemeConfig, rgbAnimationsEnabled: Boolean) {
@@ -1756,6 +1831,21 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             UnicodeFontStyler.transformText(chip.text, state.activeFontStyle)
         } else {
             chip.text
+        }
+        val learningAllowed = deps.privacyController.activePolicy.value.allowLearningAndHistory
+        val prevWordForLearn = if (learningAllowed) {
+            val beforeCtx = inputController.getTextBeforeCursor(48)
+            val words = extractLastTwoWords(beforeCtx)
+            if (chip.isNextWordPrediction) words.lastOrNull() else words.dropLast(1).lastOrNull()
+        } else {
+            null
+        }
+        if (learningAllowed) {
+            deps.predictionEngine.recordCommittedWord(
+                previousWord = prevWordForLearn,
+                committedWord = chip.text,
+                language = state.activeLanguage
+            )
         }
         if (chip.isNextWordPrediction) {
             inputController.commitText("$finalChipText ", 1)

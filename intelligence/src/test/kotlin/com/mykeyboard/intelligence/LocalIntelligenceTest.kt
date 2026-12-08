@@ -78,4 +78,25 @@ class LocalIntelligenceTest {
         val avgPerBatchMs = elapsedMs / 200.0
         assertTrue("Average offline intelligence batch took ${avgPerBatchMs}ms (expected < 10ms)", avgPerBatchMs < 10.0)
     }
+
+    @Test
+    fun `trigram context, adaptive user learning, and punctuation trimming work accurately`() = runTest {
+        val tri = predictionEngine.predictNextWords(listOf("how", "are"), LanguageId.ENGLISH, maxResults = 3)
+        assertEquals("you", tri.first().text)
+
+        val hiTri = predictionEngine.predictNextWords(listOf("मैं", "ठीक"), LanguageId.HINDI, maxResults = 3)
+        assertEquals("हूँ", hiTri.first().text)
+
+        // Adaptive learner boosts user phrases & custom words, then clears cleanly
+        predictionEngine.recordCommittedWord("customprev", "superfast", LanguageId.ENGLISH)
+        predictionEngine.recordCommittedWord("customprev", "superfast", LanguageId.ENGLISH)
+        val learnedComp = predictionEngine.getCompletions("super", LanguageId.ENGLISH, maxResults = 3)
+        assertEquals("superfast", learnedComp.first().text)
+        val learnedNext = predictionEngine.predictNextWords(listOf("customprev!"), LanguageId.ENGLISH, maxResults = 3)
+        assertEquals("superfast", learnedNext.first().text)
+
+        predictionEngine.clearLearnedHistory()
+        val afterClear = predictionEngine.getCompletions("superfast", LanguageId.ENGLISH, maxResults = 3)
+        assertTrue(afterClear.none { it.text == "superfast" })
+    }
 }

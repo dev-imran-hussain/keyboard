@@ -21,11 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Tune
+import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -113,10 +110,10 @@ private enum class AppDestination(
     val icon: ImageVector
 ) {
     HOME("Home", "Mykeyboard", Icons.Rounded.Home),
-    APPEARANCE("Studio", "Appearance Studio", Icons.Rounded.Palette),
-    TOOLS("Tools", "Productivity Tools", Icons.Rounded.Build),
-    AI("AI", "Offline Intelligence", Icons.Rounded.AutoAwesome),
-    SETTINGS("Settings", "Settings & Privacy", Icons.Rounded.Tune)
+    APPEARANCE("Studio", "Appearance Studio", AppIcons.Palette),
+    TOOLS("Tools", "Productivity Tools", AppIcons.Build),
+    AI("AI", "Offline Intelligence", AppIcons.AutoAwesome),
+    SETTINGS("Settings", "Settings & Privacy", AppIcons.Tune)
 }
 
 /**

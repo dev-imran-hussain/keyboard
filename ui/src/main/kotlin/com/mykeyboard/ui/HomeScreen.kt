@@ -22,14 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VisibilityOff
+import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -159,7 +153,7 @@ fun HomeScreen(
                         onClick = onOpenAppearanceThemes,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(AppIcons.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Themes & Photos")
                     }
@@ -167,7 +161,7 @@ fun HomeScreen(
                         onClick = onOpenAppearanceToolbar,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(AppIcons.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Fonts & Top Bar")
                     }
@@ -250,7 +244,7 @@ fun HomeScreen(
                     subtitle = "Test themes, Hinglish transliteration, fonts, and AI tools directly here.",
                     trailing = {
                         Icon(
-                            imageVector = Icons.Rounded.Keyboard,
+                            imageVector = AppIcons.Keyboard,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary
                         )
@@ -327,7 +321,7 @@ fun HomeScreen(
                         modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Shield,
+                            imageVector = AppIcons.Shield,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(10.dp)
@@ -439,7 +433,7 @@ private fun ImeSetupCard(
                         .heightIn(min = 48.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Icon(Icons.Rounded.Keyboard, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(AppIcons.Keyboard, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(if (status.isDefault) "Active Default Keyboard" else "Choose Input Method")
                 }
@@ -458,7 +452,7 @@ private fun SetupStepRow(completed: Boolean, label: String) {
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
-            imageVector = if (completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            imageVector = if (completed) Icons.Rounded.CheckCircle else AppIcons.RadioButtonUnchecked,
             contentDescription = if (completed) "Completed" else "Pending",
             tint = if (completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp)
