@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fastkeyboard.intelligence"
+    namespace = "com.mykeyboard.intelligence"
     compileSdk = 35
 
     defaultConfig {

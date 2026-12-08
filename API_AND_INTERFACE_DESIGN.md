@@ -1,4 +1,4 @@
-# API and Interface Design — FastKeyboard
+# API and Interface Design — Mykeyboard
 
 All cross-module boundaries communicate exclusively via Kotlin interfaces in `:core` or module-level public contracts. No concrete Room DAOs, `InputConnection`, or LiteRT `Interpreter` types leak across layer boundaries.
 
@@ -7,7 +7,7 @@ All cross-module boundaries communicate exclusively via Kotlin interfaces in `:c
 ## 1. Core Keyboard Contracts (`:core`)
 
 ```kotlin
-package com.fastkeyboard.core.input
+package com.mykeyboard.core.input
 
 interface InputController {
     fun commitText(text: CharSequence, newCursorPosition: Int = 1): Boolean
@@ -35,7 +35,7 @@ interface CursorController {
 ## 2. Language Engine Contracts (`:language`)
 
 ```kotlin
-package com.fastkeyboard.language
+package com.mykeyboard.language
 
 enum class LanguageId(val bcp47: String) {
     ENGLISH("en"),
@@ -80,7 +80,7 @@ interface UnicodeComposer {
 All intelligence APIs are `suspend` or return `Flow` and **must support coroutine cancellation** cleanly without corrupting native model state.
 
 ```kotlin
-package com.fastkeyboard.intelligence
+package com.mykeyboard.intelligence
 
 sealed interface AiResult<out T> {
     data class Success<T>(val value: T, val latencyMs: Long) : AiResult<T>
@@ -162,7 +162,7 @@ interface ModelManager {
 ## 4. Data Repository Contracts (`:data`)
 
 ```kotlin
-package com.fastkeyboard.data.repository
+package com.mykeyboard.data.repository
 
 interface ClipboardRepository {
     fun observePagedEntries(query: String): Flow<PagingData<ClipboardEntry>>
@@ -219,7 +219,7 @@ interface SettingsRepository {
 ## 5. Privacy Contracts (`:privacy`)
 
 ```kotlin
-package com.fastkeyboard.privacy
+package com.mykeyboard.privacy
 
 data class InputPrivacyPolicy(
     val isPasswordOrSensitive: Boolean,

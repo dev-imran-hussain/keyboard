@@ -1,6 +1,6 @@
-# FastKeyboard — High-Performance Offline Android IME
+# Mykeyboard — High-Performance Offline Android IME
 
-**FastKeyboard** is a privacy-first, offline-first, native Android Input Method Editor (IME) and companion configuration application built in Kotlin. It prioritizes deterministic sub-16ms key responsiveness, minimal memory footprint, battery efficiency, and reliable **English**, **Hindi (Devanagari)**, and **Hinglish** typing—with optional, user-controlled on-device AI capabilities.
+**Mykeyboard** is a privacy-first, offline-first, native Android Input Method Editor (IME) and companion configuration application built in Kotlin. It prioritizes deterministic sub-16ms key responsiveness, minimal memory footprint, battery efficiency, and reliable **English**, **Hindi (Devanagari)**, and **Hinglish** typing—with optional, user-controlled on-device AI capabilities.
 
 > **Project Status:** **Release Candidate 1 (`v1.0.0-rc1`)** — Phases 1–10 implemented, built (Debug + R8-minified Release), linted (`0` errors), and unit-tested (`49` unit test cases across `14` test suites); on-device app-matrix & benchmark QA pending device attachment.
 
@@ -35,7 +35,7 @@
 ## Proposed Gradle Module Structure
 
 ```text
-FastKeyboard/
+Mykeyboard/
 ├── app/            # Application entry, lazy wiring, StrictMode (debug), Manifest, FileProvider, ProGuard/R8
 ├── core/           # Shared domain models, KeyboardState, KeyboardStateMachine, InputController, dispatchers
 ├── ime/            # KeyboardService, KeyboardView, KeyRenderer (static cache), TouchHandler, productivity/mode panels
@@ -56,7 +56,7 @@ $env:JAVA_HOME = "C:\Users\emuhu\.jdks\jbr-21.0.11"
 .\gradlew.bat assembleDebug :app:assembleRelease test :app:lintDebug --console=plain
 ```
 
-- **Optional Release Signing:** Place `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) at repo root or set `FASTKEYBOARD_KEYSTORE_*` environment variables before running `:app:assembleRelease`.
+- **Optional Release Signing:** Place `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) at repo root or set `MYKEYBOARD_KEYSTORE_*` environment variables before running `:app:assembleRelease`.
 
 ---
 

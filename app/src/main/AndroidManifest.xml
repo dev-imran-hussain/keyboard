@@ -10,17 +10,17 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
-        android:name=".FastKeyboardApplication"
+        android:name=".MykeyboardApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/ic_launcher_keyboard"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.FastKeyboard">
+        android:theme="@style/Theme.Mykeyboard">
 
         <activity
-            android:name="com.fastkeyboard.ui.SettingsActivity"
+            android:name="com.mykeyboard.ui.SettingsActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:windowSoftInputMode="adjustResize">
@@ -31,12 +31,12 @@
         </activity>
 
         <activity
-            android:name="com.fastkeyboard.ui.PermissionProxyActivity"
+            android:name="com.mykeyboard.ui.PermissionProxyActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
-            android:name="com.fastkeyboard.ime.KeyboardService"
+            android:name="com.mykeyboard.ime.KeyboardService"
             android:directBootAware="true"
             android:exported="true"
             android:label="@string/ime_service_name"

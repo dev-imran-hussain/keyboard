@@ -11,15 +11,15 @@ val releaseKeystoreFilePath: String? = run {
     if (propsFile.exists()) {
         propsFile.inputStream().use { props.load(it) }
     }
-    props.getProperty("storeFile") ?: System.getenv("FASTKEYBOARD_KEYSTORE_PATH")
+    props.getProperty("storeFile") ?: System.getenv("MYKEYBOARD_KEYSTORE_PATH")
 }
 
 android {
-    namespace = "com.fastkeyboard.app"
+    namespace = "com.mykeyboard.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.fastkeyboard.app"
+        applicationId = "com.mykeyboard.app"
         minSdk = 26
         targetSdk = 35
         versionCode = 10
@@ -39,9 +39,9 @@ android {
             if (keystoreFile.exists()) {
                 create("release") {
                     storeFile = keystoreFile
-                    storePassword = props.getProperty("storePassword") ?: System.getenv("FASTKEYBOARD_KEYSTORE_PASSWORD")
-                    keyAlias = props.getProperty("keyAlias") ?: System.getenv("FASTKEYBOARD_KEY_ALIAS")
-                    keyPassword = props.getProperty("keyPassword") ?: System.getenv("FASTKEYBOARD_KEY_PASSWORD")
+                    storePassword = props.getProperty("storePassword") ?: System.getenv("MYKEYBOARD_KEYSTORE_PASSWORD")
+                    keyAlias = props.getProperty("keyAlias") ?: System.getenv("MYKEYBOARD_KEY_ALIAS")
+                    keyPassword = props.getProperty("keyPassword") ?: System.getenv("MYKEYBOARD_KEY_PASSWORD")
                     enableV1Signing = true
                     enableV2Signing = true
                     enableV3Signing = true

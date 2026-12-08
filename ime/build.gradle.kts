@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fastkeyboard.ime"
+    namespace = "com.mykeyboard.ime"
     compileSdk = 35
 
     defaultConfig {

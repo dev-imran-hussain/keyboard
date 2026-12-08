@@ -1,10 +1,10 @@
-# Database Schema Design — FastKeyboard
+# Database Schema Design — Mykeyboard
 
 ## 1. Storage Split Strategy
 
 | Storage Mechanism | Data Stored | Rationale |
 | :--- | :--- | :--- |
-| **Room (`fastkeyboard.db`)** | `ClipboardEntry`, `Snippet`, `Theme`, `KeyboardProfile`, `ModelMetadata`, `CustomShortcut`, `ContactQuickEntry`, `LocalGifMetadata`, `EmojiUsage` | Relational, indexed, searchable, paginated structured records. |
+| **Room (`mykeyboard.db`)** | `ClipboardEntry`, `Snippet`, `Theme`, `KeyboardProfile`, `ModelMetadata`, `CustomShortcut`, `ContactQuickEntry`, `LocalGifMetadata`, `EmojiUsage` | Relational, indexed, searchable, paginated structured records. |
 | **Jetpack DataStore (Preferences)** | Typing toggles, vibration/sound levels, key size/height, active language, AI feature toggles, clipboard retention policy, incognito state, active profile ID | Lightweight typed key-value preferences with reactive `Flow` updates without SQLite overhead. |
 | **App-Private Files (`filesDir`)** | `themes/backgrounds/*.webp`, `themes/fonts/*.ttf`, `gifs/*.gif`, `models/*` | Avoids storing multi-MB blobs in SQLite CursorWindows (2 MB IPC limit). |
 
@@ -12,7 +12,7 @@
 
 ## 2. Room Database Configuration
 
-- **Database Name:** `fastkeyboard_v1.db`
+- **Database Name:** `mykeyboard_v1.db`
 - **Journal Mode:** `WRITE_AHEAD_LOGGING` (WAL) for concurrent non-blocking reads from `:ime` while `:data` cleans up or writes.
 - **Migrations:** Strict explicit `Migration(from, to)` classes. `fallbackToDestructiveMigration()` is **forbidden** in production builds.
 - **Schema Export:** `exportSchema = true` into `data/schemas/` for migration verification tests.

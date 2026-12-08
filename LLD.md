@@ -1,4 +1,4 @@
-# Low-Level Design (LLD) — FastKeyboard
+# Low-Level Design (LLD) — Mykeyboard
 
 ## 1. IME Module (`:ime`)
 
@@ -135,4 +135,4 @@ LayoutFormFactor:
 - **Clipboard Deduplication:** Computes `SHA-256` of normalized content (`contentHash`). If an identical unpinned/pinned entry exists, updates `updatedAt = now` (and moves it to top of query order) rather than inserting duplicate rows.
 - **Retention Cleanup:** Triggered asynchronously after insert via DAO transaction: deletes oldest unpinned rows exceeding `maxUnpinnedCount` or `maxAgeDays`. Pinned entries are exempt from auto-pruning.
 - **Custom Shortcuts Expansion:** Maintained in an in-memory `Map<String, String>` synchronized from Room/DataStore. Matches only exact word boundaries before cursor when user taps Space or taps the shortcut chip (with optional confirmation chip mode to prevent accidental expansions).
-- **GIF Insertion:** Reads local GIF file URI via `FastKeyboardFileProvider`, queries `EditorInfoCompat.getContentMimeTypes(editorInfo)` for `"image/gif"`, grants temporary URI permission, and invokes `InputConnectionCompat.commitContent`. If unsupported by target app, displays an inline non-blocking toast/banner explaining target field does not accept GIFs.
+- **GIF Insertion:** Reads local GIF file URI via `MykeyboardFileProvider`, queries `EditorInfoCompat.getContentMimeTypes(editorInfo)` for `"image/gif"`, grants temporary URI permission, and invokes `InputConnectionCompat.commitContent`. If unsupported by target app, displays an inline non-blocking toast/banner explaining target field does not accept GIFs.

@@ -1,4 +1,4 @@
-# UI / UX Guidelines — FastKeyboard
+# UI / UX Guidelines — Mykeyboard
 
 ## 1. Keyboard Surface Ergonomics & Visual Hierarchy
 
@@ -29,7 +29,7 @@
 ## 2. Contextual Keyboard Panels (Zero Overcrowding)
 
 All secondary tools open inside a dedicated **Panel Overlay** replacing the key grid (with a persistent "Back to Keys" / `ABC` bar at top/bottom):
-1. **Emoji Panel:** Top search bar (uses inline mini-query without leaving host app!), Category tabs (Recent/Frequent, Smileys, People, Nature, Food, Travel, Objects, Symbols), grid with smooth scroll.
+1. **Emoji Panel:** Top contextual header with inline search bar (`Clear` / `Done` without leaving host app), Default Skin Tone swatch selector, Clear History button, two-way synced Category navigation (`Recent`, `Frequently Used`, and all 9 Unicode 16.0 categories), virtualized Canvas `EmojiGridView` (`1,906` base emojis / `3,781` valid Unicode sequences), and long-press `EmojiVariationPopup` for skin tones, mixed-skin-tone pairs, and family variations, paired with grapheme-cluster Backspace handling.
 2. **Kaomoji & Symbols Panel:** Sub-tabs for Kaomoji, Math (`∑ √ ∞ ≈ ≠`), Currency (`₹ $ € £ ¥`), Arrows & Typography.
 3. **Clipboard Panel:** Search bar, Pinned section at top, paged recent items, one-tap paste, swipe/button to Pin or Delete, clear notice if Clipboard is paused (Incognito) or OS-restricted.
 4. **Snippets & Quick Contacts Panel:** Saved snippets + user-configured Email/Phone quick-insert buttons + Date/Time preset chips.
@@ -51,7 +51,7 @@ All secondary tools open inside a dedicated **Panel Overlay** replacing the key 
 ## 4. Companion Settings Application (Jetpack Compose, Material 3)
 
 ### Navigation Architecture (11 Required Screens)
-1. **Home Dashboard:** IME activation status banner ("1. Enable in System Settings" -> "2. Select FastKeyboard"), active profile card, quick toggles (Incognito, Gaming Mode, Offline Status), and quick links.
+1. **Home Dashboard:** IME activation status banner ("1. Enable in System Settings" -> "2. Select Mykeyboard"), active profile card, quick toggles (Incognito, Gaming Mode, Offline Status), and quick links.
 2. **Live Keyboard Preview:** Interactive sandbox text field inside Settings to test themes, sounds, haptics, key sizes, and Hinglish immediately.
 3. **Language Settings:** Enable/disable English, Hindi, Hinglish; set default language; Hinglish space-commit behavior; modular Language Packs list (with honest "Installed" vs "Planned/Unavailable" badges).
 4. **Theme Gallery:** Built-in themes (Light, Dark, Gradients, Neon, RGB), "Create Custom Theme" (SAF Photo picker, key shape, borders, transparency, font selector, live preview).

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.fastkeyboard.privacy"
+    namespace = "com.mykeyboard.privacy"
     compileSdk = 35
 
     defaultConfig {

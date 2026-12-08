@@ -5,11 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "com.fastkeyboard.data"
+    namespace = "com.mykeyboard.data"
     compileSdk = 35
 
     defaultConfig {
         minSdk = 26
+    }
+
+    sourceSets {
+        getByName("test").resources.srcDirs("src/main/assets")
     }
 
     compileOptions {

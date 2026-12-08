@@ -1,4 +1,4 @@
-# Performance Guidelines & Benchmarks — FastKeyboard
+# Performance Guidelines & Benchmarks — Mykeyboard
 
 ## 1. Engineering Targets (Initial Budgets)
 

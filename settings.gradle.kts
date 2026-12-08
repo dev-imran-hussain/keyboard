@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FastKeyboard"
+rootProject.name = "Mykeyboard"
 
 include(":app")
 include(":core")

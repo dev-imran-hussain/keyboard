@@ -1,6 +1,13 @@
-# Changelog — FastKeyboard
+# Changelog — Mykeyboard
 
 All notable changes to this project will be documented in this file.
+
+## [1.1.0-emoji-m3] — 2026-12-08
+### Added & Redesigned
+- **Complete Offline Unicode 16.0 Emoji Database (`unicode_emoji_db.json` + `UnicodeEmojiJsonParser` + `EmojiCatalog`):** Bundled all `1,906` base emojis and `3,781` fully-qualified Unicode 16.0 sequences (`323` uniform skin-tone sets, `404` mixed-skin-tone, keycap, regional flag, gender, and family ZWJ variations) enriched with CLDR English, CLDR Hindi, and Hinglish search keywords using an inverted token index.
+- **Virtualized Canvas Emoji Grid & Long-Press Variations (`EmojiGridView` + `EmojiVariationPopup`):** Implemented zero-View-inflation virtualized scrolling with `OverScroller`, automatic two-way category scroll synchronization, separated Recently Used & Frequently Used collections (`Room` + `EmojiUsageRepository`), persistent Default Skin Tone selector (`DataStore`), and long-press drag-to-select variation popup.
+- **Grapheme-Cluster Backspace (`GraphemeClusterHelper` + `AndroidInputController`):** Upgraded `deleteBeforeCursor` to delete complete multi-code-point emoji sequences (ZWJ chains, skin tones, keycaps, regional indicator flag pairs, tag flags) cleanly.
+- **Material 3 Expressive UX/UI Redesign (`MykeyboardTheme`, `HomeScreen`, `AppearanceScreen`, `ProductivityManagersScreen`, `IntelligenceSettingsScreen`, `SettingsHubScreen`, `ProductivityPanelHost`, `KeyRenderer`):** Rebuilt the companion app with Blush Pink & Mauve M3 Expressive palettes, adaptive Window Size Classes (`NavigationBar` / `NavigationRail`, List-Detail, Supporting Pane), `ModalBottomSheet` editors, `>= 48 dp` touch targets, vector Canvas key/panel icons, `BuiltInThemes.BlushMauve`, and the updated `108 dp` Adaptive Launcher Icon.
 
 ## [1.0.0-rc2] — 2026-12-08
 ### Added & Upgraded
@@ -21,7 +28,7 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0-rc1] — 2026-12-08
 ### Added & Verified (Phase 10 — Final QA & Release Candidate)
-- **Versioning & Release Signing:** Bumped application version to `versionCode = 10` (`versionName = "1.0.0-rc1"`) in `app/build.gradle.kts` with optional release keystore support via `keystore.properties` or `FASTKEYBOARD_KEYSTORE_*` environment variables (and ignored `keystore.properties` in `.gitignore`).
+- **Versioning & Release Signing:** Bumped application version to `versionCode = 10` (`versionName = "1.0.0-rc1"`) in `app/build.gradle.kts` with optional release keystore support via `keystore.properties` or `MYKEYBOARD_KEYSTORE_*` environment variables (and ignored `keystore.properties` in `.gitignore`).
 - **Final Source & Lint Audit:** Verified zero references to excluded features (swipe typing, personal dictionary, custom key layout editor), zero forbidden permissions (`AccessibilityService`, `READ_CONTACTS`, `SYSTEM_ALERT_WINDOW`), and zero direct `android.util.Log` calls in Kotlin sources; annotated `KeyboardService.onTrimMemory` for API 26–35 compatibility.
 - **Release Candidate Verification:** Verified `.\gradlew.bat assembleDebug :app:assembleRelease test :app:lintDebug --console=plain` (`app-debug.apk`, R8-minified & shrunk `app-release-unsigned.apk`, `mapping.txt`, `lintDebug` with `0` errors / `40` warnings, and `49` distinct unit test cases passing across `14` test suites).
 - **Documentation Sync:** Updated `README.md`, `KNOWN_LIMITATIONS.md`, `DEVELOPMENT_ROADMAP.md`, and `CHANGELOG.md` for Release Candidate 1.
@@ -30,9 +37,9 @@ All notable changes to this project will be documented in this file.
 ### Added & Hardened
 - **Phase 9 — Security Hardening & Performance Optimization:**
   - Fixed end-to-end Incognito synchronization between `SettingsRepository.incognitoMode`, `DefaultPrivacyController`, `KeyboardStateMachine`, `ClipboardMonitor`, `EmojiUsageRepository`, and AI Assistant in `KeyboardService`.
-  - Added `DataRetentionManager` in `:data` (`enforceRetentionPolicies`, `clearUnpinnedClipboardHistory`, `wipeAllClipboardHistory`) and wired one-time background retention cleanup on user unlock in `FastKeyboardApplication`.
-  - Enabled debug-only `StrictMode` network, slow-call, and leak detection in `FastKeyboardApplication` (`ApplicationInfo.FLAG_DEBUGGABLE`).
-  - Hardened `app/proguard-rules.pro` with explicit keep rules (`KeyboardService`, `SettingsActivity`, `PermissionProxyActivity`, `FastKeyboardApplication`, WorkManager, Room, LiteRT, ML Kit) alongside `android.util.Log.v/d/i` stripping.
+  - Added `DataRetentionManager` in `:data` (`enforceRetentionPolicies`, `clearUnpinnedClipboardHistory`, `wipeAllClipboardHistory`) and wired one-time background retention cleanup on user unlock in `MykeyboardApplication`.
+  - Enabled debug-only `StrictMode` network, slow-call, and leak detection in `MykeyboardApplication` (`ApplicationInfo.FLAG_DEBUGGABLE`).
+  - Hardened `app/proguard-rules.pro` with explicit keep rules (`KeyboardService`, `SettingsActivity`, `PermissionProxyActivity`, `MykeyboardApplication`, WorkManager, Room, LiteRT, ML Kit) alongside `android.util.Log.v/d/i` stripping.
   - Optimized Canvas rendering in `KeyRenderer` with offscreen static layer bitmap caching (eliminating full-grid redraws on key press/release while dynamically overlaying pressed/cursor-active keys) and `releaseCaches()` wired into `KeyboardView.onDetachedFromWindow()` and `KeyboardService.onFinishInputView`/`onTrimMemory(TRIM_MEMORY_UI_HIDDEN)`.
   - Added `PrivacySettingsScreen` (`More -> Privacy`) exposing Global Incognito Mode toggle, Clipboard Capture toggle, Prune Expired / Clear Unpinned / Wipe All Clipboard actions, and documented security guarantees.
   - Added Phase 9 privacy, retention, and latency unit tests (`SensitiveFieldDetectorTest`, `DataRetentionManagerTest`, `KeyboardLayoutManagerTest`, `LocalIntelligenceTest`); verified `.\gradlew.bat assembleDebug :app:assembleRelease test` (`49` distinct unit test cases passing, R8 release minification & resource shrinking succeeded).
@@ -87,7 +94,7 @@ All notable changes to this project will be documented in this file.
 ## [0.4.0-phase4] — 2026-12-08
 ### Added
 - **Phase 4 — Settings App, Themes & Profiles:**
-  - Configured Room `2.6.1` + KSP `2.0.21-1.0.28` in `:data` with schema export (`data/schemas/com.fastkeyboard.data.database.AppDatabase/1.json`), `ThemeEntity`, `KeyboardProfileEntity`, `ThemeDao`, and `ProfileDao` (WAL mode, Direct-Boot safe).
+  - Configured Room `2.6.1` + KSP `2.0.21-1.0.28` in `:data` with schema export (`data/schemas/com.mykeyboard.data.database.AppDatabase/1.json`), `ThemeEntity`, `KeyboardProfileEntity`, `ThemeDao`, and `ProfileDao` (WAL mode, Direct-Boot safe).
   - Implemented built-in themes (`Dark`, `Light`, `Ocean Dusk` gradient, `Amber Sunset` gradient, `Cyber Neon`, and optional animated `RGB Gaming`), `KeyStyle` (`ROUNDED` vs `SQUARE`), key transparency, key borders, and font selection (`Default`, `Clean Medium`, `Serif`, `Monospace`, and SAF-imported `.ttf`/`.otf` fonts).
   - Implemented `ThemeAssetStorage` and `RoomThemeRepository` for SAF photo & font import into app-private storage, off-thread downsampling/WebP caching, luminance-based palette selection, and guaranteed fallback to `BuiltInThemes.Dark` on missing/corrupt assets.
   - Implemented `RoomProfileRepository` for creating, updating, switching, and deleting keyboard profiles (binding theme, language, and typing preferences).
@@ -127,7 +134,7 @@ All notable changes to this project will be documented in this file.
   - Implemented `:privacy` (`SensitiveFieldDetector`, `DefaultPrivacyController`) for password variation detection, `IME_FLAG_NO_PERSONALIZED_LEARNING`, and Incognito policy evaluation.
   - Implemented `:ime` (`KeyboardService`, `KeyboardView`, `KeyRenderer`, `TouchHandler`, `KeyboardLayoutManager`, `AndroidInputController`, `FeedbackController`) with Canvas-based QWERTY + basic symbols rendering, multi-touch rollover typing, long-press backspace repeat, and Direct Boot safety.
   - Implemented `:ui` (`SettingsActivity`) in Jetpack Compose with live IME enable/default status check, haptic/sound toggles, and typing test field.
-  - Registered `KeyboardService`, `method.xml`, backup exclusion rules, and `FastKeyboardApplication` in `:app`.
+  - Registered `KeyboardService`, `method.xml`, backup exclusion rules, and `MykeyboardApplication` in `:app`.
   - Added unit tests in `:core`, `:language`, and `:privacy`.
   - Verified Windows Android Studio (`2026.2.3.6`), JDK (`jbr-21.0.11` + Studio bundled `jbr` `25.0.4.1`), Android SDK (`android-35`, `android-37.0`, `build-tools` `34.0.0`/`36.0.0`), ADB (`37.0.3`), Gradle Wrapper (`8.10.2` + `gradle-wrapper.jar`), `assembleDebug` (`app-debug.apk`), and all JVM unit tests (`10` distinct test cases across `:core`, `:language`, `:privacy` — `13` total variant executions including debug/release).
   - Updated `:core` and `:language` `build.gradle.kts` from `jvmToolchain(17)` to Java/Kotlin 17 target compatibility so Gradle compiles cleanly with installed JDK 21 without requiring a separate JDK 17 install.

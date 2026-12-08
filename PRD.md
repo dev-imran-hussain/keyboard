@@ -1,8 +1,8 @@
-# Product Requirements Document (PRD) — FastKeyboard
+# Product Requirements Document (PRD) — Mykeyboard
 
 ## 1. Product Vision & Objectives
 
-**FastKeyboard** is a production-oriented, offline-first Android Input Method Editor (IME) paired with a Jetpack Compose configuration and customization application. It delivers ultra-low-latency typing, reliable multilingual input (**English**, **Hindi Devanagari**, and **Hinglish**), deep customization, productivity tools, strict privacy guarantees, and optional on-device AI enhancements.
+**Mykeyboard** is a production-oriented, offline-first Android Input Method Editor (IME) paired with a Jetpack Compose configuration and customization application. It delivers ultra-low-latency typing, reliable multilingual input (**English**, **Hindi Devanagari**, and **Hinglish**), deep customization, productivity tools, strict privacy guarantees, and optional on-device AI enhancements.
 
 ### Non-Negotiable Priorities
 1. Sub-16ms keystroke responsiveness (60 FPS target; Fast Path never waits on AI or I/O).

@@ -6,10 +6,10 @@
 }
 
 # Keep IME service, settings activities, and Direct Boot providers
--keep class com.fastkeyboard.ime.KeyboardService { *; }
--keep class com.fastkeyboard.ui.SettingsActivity { *; }
--keep class com.fastkeyboard.ui.PermissionProxyActivity { *; }
--keep class com.fastkeyboard.app.FastKeyboardApplication { *; }
+-keep class com.mykeyboard.ime.KeyboardService { *; }
+-keep class com.mykeyboard.ui.SettingsActivity { *; }
+-keep class com.mykeyboard.ui.PermissionProxyActivity { *; }
+-keep class com.mykeyboard.app.MykeyboardApplication { *; }
 
 # Keep WorkManager worker instantiated via reflection
 -keepclassmembers class * extends androidx.work.CoroutineWorker {

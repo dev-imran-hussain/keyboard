@@ -1,4 +1,4 @@
-# Development Roadmap & Traceability Matrix — FastKeyboard
+# Development Roadmap & Traceability Matrix — Mykeyboard
 
 ## 1. Feature-to-Module Traceability Matrix
 
@@ -21,7 +21,7 @@
 ### Phase 1 — Project Foundation (Installable Working Skeleton) — **BUILD & UNIT TESTS VERIFIED**
 - **Scope:** Root Gradle Kotlin DSL setup (`:app`, `:core`, `:ime`, `:data`, `:language`, `:intelligence`, `:privacy`, `:ui`), `AndroidManifest.xml` with `KeyboardService` + `method.xml` + `SettingsActivity`, `KeyboardView` + `KeyRenderer` + `TouchHandler` + `InputController`, basic activation guide screen in Compose.
 - **Status:** Gradle Wrapper (`8.10.2`), `assembleDebug` (`app/build/outputs/apk/debug/app-debug.apk`), and JVM unit tests (`:core`, `:language`, `:privacy`) executed and passed on Windows. On-device/emulator installation (`adb devices` currently empty) remains pending device attachment.
-- **Exit Gate:** `./gradlew assembleDebug` succeeds; APK installs; FastKeyboard can be enabled in Android Settings and types basic lowercase/uppercase letters into Notes/Chrome.
+- **Exit Gate:** `./gradlew assembleDebug` succeeds; APK installs; Mykeyboard can be enabled in Android Settings and types basic lowercase/uppercase letters into Notes/Chrome.
 
 ### Phase 2 — Core Keyboard Engine — **BUILD & UNIT TESTS VERIFIED**
 - **Scope:** QWERTY, toggleable 0–9 number row, Shift/Caps Lock, codepoint/surrogate-safe Backspace + configurable continuous repeat, Symbols Page 1 & 2, long-press alternate character popups, intensity-scaled vibration, volume-scaled sound, adjustable key size/height, and DataStore persistence.

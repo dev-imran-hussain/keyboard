@@ -1,8 +1,8 @@
-# Security and Privacy Architecture — FastKeyboard
+# Security and Privacy Architecture — Mykeyboard
 
 ## 1. Privacy Guarantees
 
-FastKeyboard is designed under a **Zero-Knowledge Local Typing** guarantee:
+Mykeyboard is designed under a **Zero-Knowledge Local Typing** guarantee:
 1. **No Keystroke Logging:** Typed characters are never written to logs (`Log.d`/`Log.e`), crash reporters, analytics, or persistent history files.
 2. **No Cloud / No Telemetry:** No user account, no analytics SDK, no crash upload SDK, and zero network transmission of typed content, clipboard items, snippets, or voice audio.
 3. **Offline-First Operation:** All typing, transliteration, spell checking, predictions, snippets, shortcuts, themes, and clipboard management run 100% offline.
@@ -39,9 +39,9 @@ FastKeyboard is designed under a **Zero-Knowledge Local Typing** guarantee:
    - Inspects `primaryClipDescription.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true`.
    - Sensitive clips (passwords/OTPs copied from password managers or secure apps) are **never** persisted to Room.
 2. **No Accessibility Service:**
-   - FastKeyboard explicitly refuses to use `AccessibilityService` to spy on other apps' screens or bypass Android 10+ background clipboard restrictions.
+   - Mykeyboard explicitly refuses to use `AccessibilityService` to spy on other apps' screens or bypass Android 10+ background clipboard restrictions.
 3. **Android Clipboard Limitations:**
-   - Clips copied while another IME is active or while FastKeyboard's IME process is not active/focused cannot be captured by Android OS policy; this is documented transparently in UI and `KNOWN_LIMITATIONS.md`.
+   - Clips copied while another IME is active or while Mykeyboard's IME process is not active/focused cannot be captured by Android OS policy; this is documented transparently in UI and `KNOWN_LIMITATIONS.md`.
 4. **Retention & Deletion:**
    - Configurable entry count limit, max byte size per entry, auto-expiry, and one-tap "Clear Unpinned" / "Clear All" / "Wipe All App Data".
 

@@ -1,4 +1,4 @@
-# Testing Strategy & Verification Plan — FastKeyboard
+# Testing Strategy & Verification Plan — Mykeyboard
 
 ## 1. Testing Pyramid & Coverage Scope
 

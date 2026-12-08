@@ -1,8 +1,8 @@
-# High-Level Design (HLD) — FastKeyboard
+# High-Level Design (HLD) — Mykeyboard
 
 ## 1. System Context & Deployment Architecture
 
-FastKeyboard runs as a single Android APK containing two primary runtime entry points sharing app-private data and repository singletons via a lightweight manual dependency container (`AppContainer`):
+Mykeyboard runs as a single Android APK containing two primary runtime entry points sharing app-private data and repository singletons via a lightweight manual dependency container (`AppContainer`):
 
 1. **IME Service (`KeyboardService : InputMethodService`)** — Bound by the Android System (`InputMethodManagerService`) whenever the user focuses a text field across any Android application. Hosts the pure `View`/`Canvas` keyboard surface.
 2. **Companion Settings & Management App (`SettingsActivity : ComponentActivity`)** — Standard launcher activity built with Jetpack Compose for configuration, Theme Gallery, Clipboard Management, Snippets, AI/Model Management, and Privacy controls.
@@ -91,7 +91,7 @@ FastKeyboard runs as a single Android APK containing two primary runtime entry p
 - **`:intelligence`**: Depends on `:core`, `:data`. Owns `PredictionEngine`, `SpellChecker`, `GrammarEngine`, `SentenceCorrectionEngine`, `SummarizationEngine`, `TranslationEngine`, `VoiceRecognitionEngine`, `ModelManager`, LiteRT runtime wrapper, and ML Kit adapters.
 - **`:ime`**: Depends on `:core`, `:language`, `:intelligence`, `:data`, `:privacy`. Owns `KeyboardService`, `KeyboardView`, `KeyRenderer`, `TouchHandler`, `KeyboardLayoutManager`, toolbar, emoji/kaomoji/symbol/clipboard/GIF/AI overlay views. **Never depends on `:ui`.**
 - **`:ui`**: Depends on `:core`, `:data`, `:language`, `:intelligence`, `:privacy`. Owns all Jetpack Compose screens and ViewModels. **Never depends on `:ime`.**
-- **`:app`**: Composition root (`FastKeyboardApplication` + `AppContainer`), `AndroidManifest.xml`, `method.xml`, `FileProvider` XML, backup exclusion XMLs, and `Benchmark` hooks.
+- **`:app`**: Composition root (`MykeyboardApplication` + `AppContainer`), `AndroidManifest.xml`, `method.xml`, `FileProvider` XML, backup exclusion XMLs, and `Benchmark` hooks.
 - **`:benchmark`**: Separate Android test/benchmark module targeting `:app`.
 
 ---
