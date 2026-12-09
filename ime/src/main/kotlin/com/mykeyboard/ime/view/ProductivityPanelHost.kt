@@ -563,16 +563,6 @@ class ProductivityPanelHost(
                     }
                 )
                 bottomBar.addView(
-                    makeDockTab(PanelIconKind.AI_SPARKLE, "AI", activePanel == PanelMode.AI_ASSISTANT, "Offline AI Assistant") {
-                        callbacks.onSwitchPanel(PanelMode.AI_ASSISTANT)
-                    }
-                )
-                bottomBar.addView(
-                    makeDockTab(PanelIconKind.DRAW, "Draw", false, "Handwriting pad") {
-                        callbacks.onSwitchPanel(PanelMode.HANDWRITING)
-                    }
-                )
-                bottomBar.addView(
                     makeDockTab(PanelIconKind.SETTINGS, "Settings", false, "Open settings") {
                         callbacks.onOpenSettingsMain()
                     }
