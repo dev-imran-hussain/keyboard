@@ -533,8 +533,8 @@ fun InteractiveKeyboardPreview(
             else -> FontFamily.SansSerif
         }
     }
-    val hGap = ((if (isCompactCard) 2.2f else 3.2f) * effectiveGapScale).dp
-    val vGap = ((if (isCompactCard) 2.5f else 4.0f) * effectiveGapScale).dp
+    val hGap = (if (isCompactCard) 4f else 3.2f * effectiveGapScale).dp
+    val vGap = (if (isCompactCard) 5f else 4.0f * effectiveGapScale).dp
     val accentBg = Color(theme.accentColor)
     val onAccentColor = if (accentBg.luminance() > 0.36f) Color(0xFF111827) else Color(0xFFFFFFFF)
     val borderModifier = if (theme.showKeyBorders || theme.isRgbAnimated) {
@@ -631,193 +631,236 @@ fun InteractiveKeyboardPreview(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (isCompactCard) 5.dp else 6.dp,
-                    end = if (isCompactCard) 5.dp else 6.dp,
-                    top = if (isCompactCard) 4.dp else 5.dp,
-                    bottom = if (isCompactCard) 4.dp else (4f + typingPrefs.keyboardBottomPaddingDp * 0.25f).coerceIn(4f, 12f).dp
+                    start = if (isCompactCard) 8.dp else 6.dp,
+                    end = if (isCompactCard) 8.dp else 6.dp,
+                    top = if (isCompactCard) 8.dp else 5.dp,
+                    bottom = if (isCompactCard) 8.dp else (4f + typingPrefs.keyboardBottomPaddingDp * 0.25f).coerceIn(4f, 12f).dp
                 ),
             verticalArrangement = Arrangement.spacedBy(vGap)
         ) {
-            // Top Bar Row 1 (Toolbar / Suggestions)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(if (isCompactCard) 0.55f else 0.72f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(toolbarBrush)
-                    .padding(horizontal = if (isCompactCard) 4.dp else 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "⊞",
-                    color = suggestionTextColor,
-                    fontSize = funcTextSize,
-                    fontWeight = FontWeight.Bold
-                )
+            if (isCompactCard) {
+                // Classic compact 2-row preview inside Theme Gallery thumbnails
                 Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(hGap)
                 ) {
-                    listOf("smart", "quick", "typing").forEach { sample ->
+                    listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P").forEach { ch ->
+                        MiniKey(
+                            label = UnicodeFontStyler.transformKeyLabel(ch, fontStyle),
+                            modifier = Modifier.weight(1f),
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(hGap)
+                ) {
+                    MiniKey(
+                        label = "?123",
+                        modifier = Modifier.weight(1.4f),
+                        bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
+                        textColor = Color(theme.functionalKeyTextColor),
+                        fontSize = 9.5.sp
+                    )
+                    MiniKey(
+                        label = if (theme.type == ThemeType.CUSTOM_PHOTO) "Photo • $languageLabel" else languageLabel,
+                        modifier = Modifier.weight(4.6f),
+                        fontSize = 9.5.sp,
+                        shape = RoundedCornerShape(50)
+                    )
+                    MiniKey(
+                        label = "↵",
+                        modifier = Modifier.weight(1.6f),
+                        bgColor = accentBg,
+                        textColor = onAccentColor,
+                        fontSize = 11.sp,
+                        shape = RoundedCornerShape(50),
+                        applyBorder = false
+                    )
+                }
+            } else {
+                // Top Bar Row 1 (Toolbar / Suggestions)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.72f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(toolbarBrush)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "⊞",
+                        color = suggestionTextColor,
+                        fontSize = funcTextSize,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf("smart", "quick", "typing").forEach { sample ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(suggestionPillColor)
+                                    .padding(horizontal = 7.dp, vertical = 1.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = sample,
+                                    color = suggestionTextColor,
+                                    fontSize = 9.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "☺",
+                        color = suggestionTextColor.copy(alpha = 0.85f),
+                        fontSize = funcTextSize
+                    )
+                }
+
+                // Top Bar Row 2 (Quick Emoji / 123 Swipe Strip)
+                if (showEmojiStrip) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(0.50f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(theme.functionalKeyBackgroundColor).copy(alpha = (keyAlpha * 0.35f).coerceIn(0.12f, 0.45f)))
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        listOf("😊", "😂", "❤️", "🔥", "👍", "🙏").forEach { em ->
+                            Text(text = em, fontSize = 9.5.sp)
+                        }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(suggestionPillColor)
-                                .padding(horizontal = if (isCompactCard) 5.dp else 7.dp, vertical = 1.dp),
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(theme.keyBackgroundColor).copy(alpha = 0.45f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                text = sample,
-                                color = suggestionTextColor,
-                                fontSize = if (isCompactCard) 7.sp else 9.sp,
-                                maxLines = 1
+                                text = "123",
+                                color = Color(theme.keyTextColor),
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
-                Text(
-                    text = "☺",
-                    color = suggestionTextColor.copy(alpha = 0.85f),
-                    fontSize = funcTextSize
-                )
-            }
 
-            // Top Bar Row 2 (Quick Emoji / 123 Swipe Strip)
-            if (showEmojiStrip) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.50f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(theme.functionalKeyBackgroundColor).copy(alpha = (keyAlpha * 0.35f).coerceIn(0.12f, 0.45f)))
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    listOf("😊", "😂", "❤️", "🔥", "👍", "🙏").forEach { em ->
-                        Text(text = em, fontSize = 9.5.sp)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(theme.keyBackgroundColor).copy(alpha = 0.45f))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                // Optional Dedicated Number Row
+                if (effectiveNumberRow) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().weight(0.85f),
+                        horizontalArrangement = Arrangement.spacedBy(hGap)
                     ) {
-                        Text(
-                            text = "123",
-                            color = Color(theme.keyTextColor),
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.SemiBold
+                        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").forEach { d ->
+                            MiniKey(label = d, modifier = Modifier.weight(1f), fontSize = funcTextSize)
+                        }
+                    }
+                }
+
+                // Row 1: Q W E R T Y U I O P
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(hGap)
+                ) {
+                    listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P").forEach { ch ->
+                        MiniKey(
+                            label = UnicodeFontStyler.transformKeyLabel(ch, fontStyle),
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
-            }
 
-            // Optional Dedicated Number Row
-            if (effectiveNumberRow) {
+                // Row 2: A S D F G H J K L (centered with 0.5f side margins)
                 Row(
-                    modifier = Modifier.fillMaxWidth().weight(0.85f),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(hGap)
                 ) {
-                    listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").forEach { d ->
-                        MiniKey(label = d, modifier = Modifier.weight(1f), fontSize = funcTextSize)
+                    Spacer(modifier = Modifier.weight(0.5f))
+                    listOf("A", "S", "D", "F", "G", "H", "J", "K", "L").forEach { ch ->
+                        MiniKey(
+                            label = UnicodeFontStyler.transformKeyLabel(ch, fontStyle),
+                            modifier = Modifier.weight(1f)
+                        )
                     }
+                    Spacer(modifier = Modifier.weight(0.5f))
                 }
-            }
 
-            // Row 1: Q W E R T Y U I O P
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(hGap)
-            ) {
-                listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P").forEach { ch ->
+                // Row 3: Shift + Z X C V B N M + Backspace
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(hGap)
+                ) {
                     MiniKey(
-                        label = UnicodeFontStyler.transformKeyLabel(ch, fontStyle),
-                        modifier = Modifier.weight(1f)
+                        label = "⇧",
+                        modifier = Modifier.weight(1.5f),
+                        bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
+                        textColor = Color(theme.functionalKeyTextColor),
+                        fontSize = funcTextSize
+                    )
+                    listOf("Z", "X", "C", "V", "B", "N", "M").forEach { ch ->
+                        MiniKey(
+                            label = UnicodeFontStyler.transformKeyLabel(ch, fontStyle),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    MiniKey(
+                        label = "⌫",
+                        modifier = Modifier.weight(1.5f),
+                        bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
+                        textColor = Color(theme.functionalKeyTextColor),
+                        fontSize = funcTextSize
                     )
                 }
-            }
 
-            // Row 2: A S D F G H J K L (centered with 0.5f side margins)
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(hGap)
-            ) {
-                Spacer(modifier = Modifier.weight(0.5f))
-                listOf("A", "S", "D", "F", "G", "H", "J", "K", "L").forEach { ch ->
+                // Row 4: ?123, 🌐, ',', Space, '.', ↵
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(hGap)
+                ) {
                     MiniKey(
-                        label = UnicodeFontStyler.transformKeyLabel(ch, fontStyle),
-                        modifier = Modifier.weight(1f)
+                        label = "?123",
+                        modifier = Modifier.weight(1.3f),
+                        bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
+                        textColor = Color(theme.functionalKeyTextColor),
+                        fontSize = funcTextSize
+                    )
+                    MiniKey(
+                        label = "🌐",
+                        modifier = Modifier.weight(1.0f),
+                        bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
+                        textColor = Color(theme.functionalKeyTextColor),
+                        fontSize = funcTextSize
+                    )
+                    MiniKey(label = ",", modifier = Modifier.weight(1.0f), fontSize = funcTextSize)
+                    MiniKey(
+                        label = if (theme.type == ThemeType.CUSTOM_PHOTO) "Photo • $languageLabel" else languageLabel,
+                        modifier = Modifier.weight(4.2f),
+                        fontSize = funcTextSize,
+                        shape = RoundedCornerShape(50)
+                    )
+                    MiniKey(label = ".", modifier = Modifier.weight(1.0f), fontSize = funcTextSize)
+                    MiniKey(
+                        label = "↵",
+                        modifier = Modifier.weight(1.5f),
+                        bgColor = accentBg,
+                        textColor = onAccentColor,
+                        fontSize = funcTextSize,
+                        shape = RoundedCornerShape(50),
+                        applyBorder = false
                     )
                 }
-                Spacer(modifier = Modifier.weight(0.5f))
-            }
-
-            // Row 3: Shift + Z X C V B N M + Backspace
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(hGap)
-            ) {
-                MiniKey(
-                    label = "⇧",
-                    modifier = Modifier.weight(1.5f),
-                    bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
-                    textColor = Color(theme.functionalKeyTextColor),
-                    fontSize = funcTextSize
-                )
-                listOf("Z", "X", "C", "V", "B", "N", "M").forEach { ch ->
-                    MiniKey(
-                        label = UnicodeFontStyler.transformKeyLabel(ch, fontStyle),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                MiniKey(
-                    label = "⌫",
-                    modifier = Modifier.weight(1.5f),
-                    bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
-                    textColor = Color(theme.functionalKeyTextColor),
-                    fontSize = funcTextSize
-                )
-            }
-
-            // Row 4: ?123, 🌐, ',', Space, '.', ↵
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(hGap)
-            ) {
-                MiniKey(
-                    label = "?123",
-                    modifier = Modifier.weight(1.3f),
-                    bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
-                    textColor = Color(theme.functionalKeyTextColor),
-                    fontSize = funcTextSize
-                )
-                MiniKey(
-                    label = "🌐",
-                    modifier = Modifier.weight(1.0f),
-                    bgColor = Color(theme.functionalKeyBackgroundColor).copy(alpha = keyAlpha),
-                    textColor = Color(theme.functionalKeyTextColor),
-                    fontSize = funcTextSize
-                )
-                MiniKey(label = ",", modifier = Modifier.weight(1.0f), fontSize = funcTextSize)
-                MiniKey(
-                    label = if (theme.type == ThemeType.CUSTOM_PHOTO) "Photo • $languageLabel" else languageLabel,
-                    modifier = Modifier.weight(4.2f),
-                    fontSize = funcTextSize,
-                    shape = RoundedCornerShape(50)
-                )
-                MiniKey(label = ".", modifier = Modifier.weight(1.0f), fontSize = funcTextSize)
-                MiniKey(
-                    label = "↵",
-                    modifier = Modifier.weight(1.5f),
-                    bgColor = accentBg,
-                    textColor = onAccentColor,
-                    fontSize = funcTextSize,
-                    shape = RoundedCornerShape(50),
-                    applyBorder = false
-                )
             }
         }
     }

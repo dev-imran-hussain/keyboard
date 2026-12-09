@@ -955,13 +955,6 @@ class ProductivityPanelHost(
                     highlighted = inlineSearchActive
                 ) {
                     callbacks.onToggleInlineSearch(!inlineSearchActive)
-                },
-                HeaderAction(
-                    label = "Clear",
-                    icon = PanelIconKind.DELETE,
-                    highlighted = false
-                ) {
-                    callbacks.onClearUnpinnedClipboard()
                 }
             )
         )
@@ -1043,10 +1036,10 @@ class ProductivityPanelHost(
     private fun makeClipboardCard(item: ClipboardItem): LinearLayout {
         val cardFill = if (item.isPinned) palette.accentContainer else palette.containerHigh
         val cardTextColor = if (item.isPinned) palette.onAccentContainer else palette.textPrimary
-        val subTextColor = if (item.isPinned) palette.onAccentContainer else palette.textSecondary
 
         return LinearLayout(context).apply {
-            orientation = VERTICAL
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = panelRippleDrawable(
                 fillColor = cardFill,
                 rippleColor = palette.ripple,
@@ -1054,7 +1047,8 @@ class ProductivityPanelHost(
                 strokeColor = if (item.isPinned) palette.accent else palette.hairline,
                 strokeWidthPx = dp(if (item.isPinned) 2 else 1)
             )
-            setPadding(dp(14), dp(12), dp(12), dp(10))
+            setPadding(dp(14), dp(12), dp(10), dp(12))
+            minimumHeight = dp(52)
             setOnClickListener { callbacks.onPasteClipboard(item) }
 
             val textView = TextView(context).apply {
@@ -1065,22 +1059,14 @@ class ProductivityPanelHost(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setLineSpacing(dp(2).toFloat(), 1f)
             }
-            addView(textView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(
+                textView,
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(0, 0, dp(10), 0)
+                }
+            )
 
-            val footer = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, 0)
-            }
-            val metaText = TextView(context).apply {
-                text = if (item.isPinned) "Pinned clip • Tap to paste" else "Tap to paste"
-                setTextColor(subTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                alpha = if (item.isPinned) 0.95f else 0.78f
-            }
-            footer.addView(metaText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-
-            footer.addView(
+            addView(
                 makeIconButton(
                     icon = PanelIconKind.PIN,
                     tint = if (item.isPinned) palette.onAccent else palette.textSecondary,
@@ -1089,7 +1075,6 @@ class ProductivityPanelHost(
                     contentDesc = if (item.isPinned) "Unpin clip" else "Pin clip"
                 ) { callbacks.onTogglePinClipboard(item) }
             )
-            addView(footer)
         }
     }
 

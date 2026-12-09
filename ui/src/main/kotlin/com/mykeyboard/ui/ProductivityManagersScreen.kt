@@ -175,6 +175,7 @@ private fun ClipboardManagerSection(
     var isLoading by remember { mutableStateOf(true) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var confirmDeleteSelected by remember { mutableStateOf(false) }
+    var confirmClearUnpinned by remember { mutableStateOf(false) }
     var confirmClearAll by remember { mutableStateOf(false) }
 
     LaunchedEffect(searchQuery, pageLimit, changeToken) {
@@ -231,12 +232,7 @@ private fun ClipboardManagerSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                clipboardRepository.clearUnpinned()
-                                onShowMessage("Cleared unpinned clipboard entries")
-                            }
-                        },
+                        onClick = { confirmClearUnpinned = true },
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
@@ -497,6 +493,35 @@ private fun ClipboardManagerSection(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDeleteSelected = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmClearUnpinned) {
+        AlertDialog(
+            onDismissRequest = { confirmClearUnpinned = false },
+            title = { Text("Warning: Clear Unpinned Clips?") },
+            text = {
+                Text("This permanently deletes all unpinned clipboard entries. Your pinned clips will remain safe.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            clipboardRepository.clearUnpinned()
+                            selectedIds = emptySet()
+                            confirmClearUnpinned = false
+                            onShowMessage("Cleared unpinned clipboard entries")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) { Text("Clear Unpinned") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearUnpinned = false }) { Text("Cancel") }
             }
         )
     }
