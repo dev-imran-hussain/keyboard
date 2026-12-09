@@ -174,6 +174,7 @@ private fun ClipboardManagerSection(
     var hasMore by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingDeleteItem by remember { mutableStateOf<ClipboardItem?>(null) }
     var confirmDeleteSelected by remember { mutableStateOf(false) }
     var confirmClearUnpinned by remember { mutableStateOf(false) }
     var confirmClearAll by remember { mutableStateOf(false) }
@@ -439,9 +440,7 @@ private fun ClipboardManagerSection(
                                     }
                                 }
                                 IconButton(
-                                    onClick = {
-                                        scope.launch { clipboardRepository.deleteEntry(item.id) }
-                                    },
+                                    onClick = { pendingDeleteItem = item },
                                     modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(Icons.Rounded.Delete, contentDescription = "Delete clip")
@@ -522,6 +521,44 @@ private fun ClipboardManagerSection(
             },
             dismissButton = {
                 TextButton(onClick = { confirmClearUnpinned = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    pendingDeleteItem?.let { targetItem ->
+        val previewSnippet = targetItem.content.trim().let { raw ->
+            if (raw.length > 80) "${raw.take(80)}…" else raw
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null },
+            title = { Text("Warning: Delete Clipboard Entry?") },
+            text = {
+                Text(
+                    buildString {
+                        append("This will permanently delete ")
+                        if (targetItem.isPinned) append("this pinned clip:\n\n") else append("this saved clip:\n\n")
+                        append("\"$previewSnippet\"")
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            clipboardRepository.deleteEntry(targetItem.id)
+                            selectedIds = selectedIds - targetItem.id
+                            pendingDeleteItem = null
+                            onShowMessage("Deleted clipboard entry")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null }) { Text("Cancel") }
             }
         )
     }
