@@ -283,22 +283,27 @@ class RoomProductivityBundle(
                     val fileName = "${UUID.randomUUID()}.gif"
                     val destFile = File(gifsDir, fileName)
 
-                    val copiedBytes = resolver.openInputStream(sourceUri)?.use { input ->
-                        FileOutputStream(destFile).use { output ->
-                            val buffer = ByteArray(8192)
-                            var total = 0L
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                total += read
-                                if (total > MAX_GIF_BYTES) {
-                                    error("GIF exceeds 8 MB offline limit")
+                    val copiedBytes = try {
+                        resolver.openInputStream(sourceUri)?.use { input ->
+                            FileOutputStream(destFile).use { output ->
+                                val buffer = ByteArray(8192)
+                                var total = 0L
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    total += read
+                                    if (total > MAX_GIF_BYTES) {
+                                        error("GIF exceeds 8 MB offline limit")
+                                    }
+                                    output.write(buffer, 0, read)
                                 }
-                                output.write(buffer, 0, read)
+                                total
                             }
-                            total
-                        }
-                    } ?: error("Unable to open selected GIF")
+                        } ?: error("Unable to open selected GIF")
+                    } catch (t: Throwable) {
+                        runCatching { destFile.delete() }
+                        throw t
+                    }
 
                     if (!isValidGifHeader(destFile)) {
                         destFile.delete()
@@ -328,12 +333,18 @@ class RoomProductivityBundle(
             val dao = databaseProvider().localGifDao()
             val existing = dao.getById(id) ?: return@withContext
             dao.deleteById(id)
-            runCatching { File(appContext.filesDir, existing.filePath).delete() }
+            resolveGifFile(existing.filePath)?.let { file -> runCatching { file.delete() } }
             Unit
         }
 
         override fun resolveGifFile(relativePath: String): File? {
-            val file = File(appContext.filesDir, relativePath)
+            if (relativePath.isBlank()) return null
+            val file = runCatching {
+                val gifsRoot = gifsDir.canonicalFile
+                val candidate = File(appContext.filesDir, relativePath).canonicalFile
+                val prefix = gifsRoot.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+                if (candidate.path.startsWith(prefix)) candidate else null
+            }.getOrNull() ?: return null
             return if (file.exists() && file.isFile && file.length() > 0L) file else null
         }
     }

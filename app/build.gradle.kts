@@ -26,11 +26,17 @@ android {
         versionName = "1.0.0-rc1"
 
         resourceConfigurations += listOf("en", "hi")
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
     }
 
     packaging {
@@ -44,7 +50,9 @@ android {
                 "META-INF/*.version",
                 "META-INF/proguard/*",
                 "**/*.kotlin_metadata",
-                "DebugProbesKt.bin"
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "**/*.proto"
             )
         }
     }

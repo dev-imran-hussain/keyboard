@@ -102,23 +102,39 @@ class ThemeAssetStorage(
                     .ifBlank { "CustomFont" }
                 val fileName = "${UUID.randomUUID().toString().take(8)}__${baseName}.$ext"
                 val destFile = File(fontsDir, fileName)
-                resolver.openInputStream(sourceUri)?.use { input ->
-                    FileOutputStream(destFile).use { output ->
-                        val bytesCopied = input.copyTo(output)
-                        if (bytesCopied <= 0L || bytesCopied > MAX_FONT_BYTES) {
-                            error("Font file is empty or exceeds 8 MB limit")
+                val result = runCatching {
+                    resolver.openInputStream(sourceUri)?.use { input ->
+                        FileOutputStream(destFile).use { output ->
+                            val buffer = ByteArray(8192)
+                            var total = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                total += read
+                                if (total > MAX_FONT_BYTES) {
+                                    error("Font file exceeds 8 MB limit")
+                                }
+                                output.write(buffer, 0, read)
+                            }
+                            if (total <= 0L) error("Font file is empty")
                         }
+                    } ?: error("Unable to open selected font file")
+
+                    if (!isValidFontHeader(destFile)) {
+                        error("Selected file is not a valid TTF/OTF font")
                     }
-                } ?: error("Unable to open selected font file")
 
-                // Verify font parses cleanly before accepting it
-                val verified = runCatching { Typeface.createFromFile(destFile) }.getOrNull()
-                if (verified == null || verified == Typeface.DEFAULT) {
-                    destFile.delete()
-                    error("Selected file is not a valid TTF/OTF font")
+                    // Verify font parses cleanly before accepting it
+                    val verified = runCatching { Typeface.createFromFile(destFile) }.getOrNull()
+                    if (verified == null || verified == Typeface.DEFAULT) {
+                        error("Selected file is not a valid TTF/OTF font")
+                    }
+                    "themes/fonts/$fileName"
                 }
-
-                "themes/fonts/$fileName"
+                if (result.isFailure) {
+                    runCatching { destFile.delete() }
+                }
+                result.getOrThrow()
             }
         }
 
@@ -151,16 +167,38 @@ class ThemeAssetStorage(
     }
 
     fun resolveAssetFile(relativePath: String?): File? {
-        if (relativePath.isNullOrBlank()) return null
-        val file = File(appContext.filesDir, relativePath)
+        val file = resolveContainedFile(relativePath) ?: return null
         return if (file.exists() && file.isFile && file.length() > 0L) file else null
     }
 
     fun deleteAsset(relativePath: String?) {
-        if (relativePath.isNullOrBlank()) return
-        runCatching {
-            File(appContext.filesDir, relativePath).delete()
-        }
+        val file = resolveContainedFile(relativePath) ?: return
+        runCatching { file.delete() }
+    }
+
+    private fun resolveContainedFile(relativePath: String?): File? {
+        if (relativePath.isNullOrBlank()) return null
+        return runCatching {
+            val baseRoot = appContext.filesDir.canonicalFile
+            val candidate = File(baseRoot, relativePath).canonicalFile
+            val basePrefix = baseRoot.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+            if (candidate.path.startsWith(basePrefix)) candidate else null
+        }.getOrNull()
+    }
+
+    private fun isValidFontHeader(file: File): Boolean {
+        return runCatching {
+            file.inputStream().use { input ->
+                val header = ByteArray(4)
+                if (input.read(header) < 4) return@use false
+                val sfnt = ((header[0].toInt() and 0xFF) shl 24) or
+                    ((header[1].toInt() and 0xFF) shl 16) or
+                    ((header[2].toInt() and 0xFF) shl 8) or
+                    (header[3].toInt() and 0xFF)
+                val tag = String(header, Charsets.US_ASCII)
+                sfnt == 0x00010000 || tag == "OTTO" || tag == "ttcf" || tag == "true"
+            }
+        }.getOrDefault(false)
     }
 
     private fun scaleDownIfNeeded(bitmap: Bitmap, maxW: Int, maxH: Int): Bitmap {
