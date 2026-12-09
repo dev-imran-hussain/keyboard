@@ -425,6 +425,15 @@ data class SuggestionChip(
     val isNextWordPrediction: Boolean = false
 )
 
+enum class SuggestionLanguageMode(val id: String, val label: String) {
+    AUTO_KEYBOARD("auto", "Match Active Keyboard"),
+    ENGLISH_ONLY("en", "English Only"),
+    HINDI_ONLY("hi", "Hindi Only (हिन्दी)"),
+    HINGLISH_ONLY("hinglish", "Hinglish Only"),
+    EN_AND_HINGLISH("en_hinglish", "English + Hinglish"),
+    ALL_COMBINED("all", "All (En + Hi + Hinglish)")
+}
+
 data class AiPreferences(
     val smartWordSuggestionsEnabled: Boolean = true,
     val nextWordPredictionEnabled: Boolean = true,
@@ -435,7 +444,8 @@ data class AiPreferences(
     val translationEnabled: Boolean = true,
     val voiceTypingEnabled: Boolean = true,
     val translationSourceCode: String = "en",
-    val translationTargetCode: String = "hi"
+    val translationTargetCode: String = "hi",
+    val suggestionLanguageMode: SuggestionLanguageMode = SuggestionLanguageMode.AUTO_KEYBOARD
 )
 
 enum class ModelType {
@@ -499,7 +509,7 @@ data class CustomShortcutItem(
     val id: Long = 0L,
     val trigger: String,
     val expansion: String,
-    val requireConfirm: Boolean = true,
+    val requireConfirm: Boolean = false,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
 )
@@ -565,7 +575,8 @@ data class ToolbarPreferences(
     val suggestionSizeScale: Float = 1.20f,
     val toolbarGradientEnabled: Boolean = true,
     val toolbarGradientStartColor: Int? = null,
-    val toolbarGradientEndColor: Int? = null
+    val toolbarGradientEndColor: Int? = null,
+    val suggestionTextColor: Int? = null
 )
 
 data class AppearancePreferences(

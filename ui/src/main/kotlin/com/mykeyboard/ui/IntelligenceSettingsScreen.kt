@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +30,7 @@ import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +64,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mykeyboard.core.model.LanguageId
 import com.mykeyboard.core.model.ModelType
+import com.mykeyboard.core.model.SuggestionLanguageMode
 import com.mykeyboard.data.models.ModelRepository
 import com.mykeyboard.data.preferences.SettingsRepository
 import com.mykeyboard.intelligence.ModelManager
@@ -160,6 +164,7 @@ fun IntelligenceSettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiFeatureTogglesSection(
     settingsRepository: SettingsRepository,
@@ -228,6 +233,34 @@ private fun AiFeatureTogglesSection(
                 settingsRepository.update { it.copy(ai = it.ai.copy(autoSpellCorrectionEnabled = enabled)) }
             }
         )
+        Text(
+            text = "Top Bar Suggestion Language",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "Choose whether the suggestion bar predicts English only, Hindi only, Hinglish only, or a combined mix.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SuggestionLanguageMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = ai.suggestionLanguageMode == mode,
+                    onClick = {
+                        settingsRepository.update {
+                            it.copy(ai = it.ai.copy(suggestionLanguageMode = mode))
+                        }
+                    },
+                    label = { Text(mode.label) },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                )
+            }
+        }
     }
 
     ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -253,7 +286,7 @@ private fun AiFeatureTogglesSection(
         )
         ExpressiveSwitchRow(
             title = "Text Summarization",
-            subtitle = "Summarize selected text via optional local LiteRT model",
+            subtitle = "Instant offline key-sentence summary (plus optional LiteRT model)",
             checked = ai.summarizationEnabled,
             onCheckedChange = { enabled ->
                 settingsRepository.update { it.copy(ai = it.ai.copy(summarizationEnabled = enabled)) }

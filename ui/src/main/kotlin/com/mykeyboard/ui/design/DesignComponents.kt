@@ -1,8 +1,10 @@
 package com.mykeyboard.ui.design
 
+import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,8 +44,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -491,6 +495,7 @@ fun InteractiveKeyboardPreview(
     showNumberRow: Boolean = false,
     overrideFontName: String? = null,
     overrideTypeface: android.graphics.Typeface? = null,
+    backgroundBitmap: Bitmap? = null,
     keyGapScale: Float = 1.0f,
     modifier: Modifier = Modifier,
     height: Dp = 104.dp
@@ -532,11 +537,25 @@ fun InteractiveKeyboardPreview(
             .clip(RoundedCornerShape(18.dp))
             .background(bgBrush)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-            .padding(8.dp)
             .clearAndSetSemantics { contentDescription = previewDescription }
     ) {
+        if (backgroundBitmap != null && !backgroundBitmap.isRecycled) {
+            Image(
+                bitmap = backgroundBitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f))
+            )
+        }
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(vGap)
         ) {
             if (showNumberRow) {

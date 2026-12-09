@@ -44,6 +44,32 @@ class OfflineGrammarAndSentenceEngine : GrammarEngine, SentenceCorrectionEngine 
             working = working.replace(multiSpaceRegex, " ").trim()
         }
 
+        // 1b. Remove space before punctuation & add space after comma/period when needed
+        val spaceBeforePunct = Regex("\\s+([,.!?;:])")
+        if (spaceBeforePunct.containsMatchIn(working)) {
+            working = working.replace(spaceBeforePunct, "$1")
+            issues.add(
+                GrammarIssue(
+                    startIndex = 0,
+                    endIndex = working.length,
+                    message = "Removed extra space before punctuation",
+                    replacement = working
+                )
+            )
+        }
+        val missingSpaceAfterPunct = Regex("([,;:])([A-Za-z])")
+        if (missingSpaceAfterPunct.containsMatchIn(working)) {
+            working = working.replace(missingSpaceAfterPunct, "$1 $2")
+            issues.add(
+                GrammarIssue(
+                    startIndex = 0,
+                    endIndex = working.length,
+                    message = "Added space after punctuation",
+                    replacement = working
+                )
+            )
+        }
+
         if (language == LanguageId.ENGLISH || language == LanguageId.HINGLISH) {
             // 2. Repeated consecutive duplicate word ("the the" -> "the")
             val dupWordRegex = Regex("\\b([A-Za-z]+)\\s+\\1\\b", RegexOption.IGNORE_CASE)
@@ -182,6 +208,21 @@ class OfflineGrammarAndSentenceEngine : GrammarEngine, SentenceCorrectionEngine 
                 var refined = grammarRes.value.corrected.trim()
                 val notes = grammarRes.value.issues.map { it.message }.toMutableList()
 
+                // Polish common chat shorthand into clean formal phrasing
+                for ((shorthand, formal) in CHAT_POLISH_REPLACEMENTS) {
+                    val regex = Regex("\\b$shorthand\\b", RegexOption.IGNORE_CASE)
+                    if (regex.containsMatchIn(refined)) {
+                        refined = refined.replace(regex) { m -> preserveLeadingCase(m.value, formal) }
+                        notes.add("Expanded shorthand \"$shorthand\" → \"$formal\"")
+                    }
+                }
+
+                // Collapse repeated punctuation like ".." or "!!" -> "." / "!"
+                val dupPunct = Regex("([,.!?;:])\\1+")
+                if (dupPunct.containsMatchIn(refined)) {
+                    refined = refined.replace(dupPunct, "$1")
+                }
+
                 // Capitalize after terminal punctuation (. ! ?)
                 val afterPunct = Regex("([.!?]\\s+)([a-z])")
                 if (afterPunct.containsMatchIn(refined)) {
@@ -225,6 +266,11 @@ class OfflineGrammarAndSentenceEngine : GrammarEngine, SentenceCorrectionEngine 
     private companion object {
         val CONTRACTION_FIXES = listOf(
             "im" to "I'm",
+            "ive" to "I've",
+            "youre" to "you're",
+            "theyre" to "they're",
+            "thats" to "that's",
+            "whats" to "what's",
             "dont" to "don't",
             "cant" to "can't",
             "wont" to "won't",
@@ -239,6 +285,18 @@ class OfflineGrammarAndSentenceEngine : GrammarEngine, SentenceCorrectionEngine 
             "shouldnt" to "shouldn't",
             "couldnt" to "couldn't",
             "wouldnt" to "wouldn't"
+        )
+
+        val CHAT_POLISH_REPLACEMENTS = listOf(
+            "u" to "you",
+            "ur" to "your",
+            "pls" to "please",
+            "plz" to "please",
+            "thx" to "thanks",
+            "ty" to "thank you",
+            "bcz" to "because",
+            "cuz" to "because",
+            "msg" to "message"
         )
 
         val SUBJECT_VERB_FIXES = listOf(

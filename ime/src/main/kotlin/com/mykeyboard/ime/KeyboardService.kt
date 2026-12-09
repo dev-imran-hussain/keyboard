@@ -46,6 +46,7 @@ import com.mykeyboard.core.model.PanelMode
 import com.mykeyboard.core.model.ShiftState
 import com.mykeyboard.core.model.StylishFontStyle
 import com.mykeyboard.core.model.SuggestionChip
+import com.mykeyboard.core.model.SuggestionLanguageMode
 import com.mykeyboard.core.model.ThemeConfig
 import com.mykeyboard.core.model.ThemeType
 import com.mykeyboard.core.model.ToolbarTool
@@ -82,6 +83,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Primary Android InputMethodService entry point.
@@ -439,6 +441,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         scope.launch(deps.dispatchers.io) {
             EmojiCatalog.ensureLoaded(applicationContext)
         }
+        scope.launch(deps.dispatchers.default) {
+            runCatching {
+                deps.predictionEngine.getCompletions("th", LanguageId.ENGLISH, 1)
+                deps.predictionEngine.getCompletions("ka", LanguageId.HINGLISH, 1)
+                deps.predictionEngine.getCompletions("न", LanguageId.HINDI, 1)
+                deps.spellChecker.checkSpelling("the", LanguageId.ENGLISH)
+            }
+        }
 
         scope.launch {
             stateMachine.state.collectLatest { state ->
@@ -742,12 +752,24 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                             pendingShortcut = null
                             if (!currentState.isPasswordField) {
                                 val firstChar = committed.firstOrNull()
-                                if (firstChar != null && isWordTokenChar(firstChar)) {
-                                    trackedCurrentToken += committed
-                                    evaluateIntelligenceForCursor(
-                                        isPasswordField = false,
-                                        forcedToken = trackedCurrentToken
-                                    )
+                                if (firstChar != null && !firstChar.isWhitespace()) {
+                                    if (isWordTokenChar(firstChar)) {
+                                        trackedCurrentToken += committed
+                                        evaluateIntelligenceForCursor(
+                                            isPasswordField = false,
+                                            forcedToken = trackedCurrentToken
+                                        )
+                                    } else {
+                                        if (trackedCurrentToken.isNotEmpty()) {
+                                            pushWordToTrackedHistory(trackedCurrentToken)
+                                            trackedCurrentToken = ""
+                                        }
+                                        // Still evaluate non-space triggers like @mail, /addr, .sig or next-word after punctuation
+                                        evaluateIntelligenceForCursor(
+                                            isPasswordField = false,
+                                            forceNextWord = false
+                                        )
+                                    }
                                 } else {
                                     if (trackedCurrentToken.isNotEmpty()) {
                                         pushWordToTrackedHistory(trackedCurrentToken)
@@ -777,25 +799,41 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     emptyList()
                 }
                 if (currentState.composingWord.isNotEmpty()) {
-                    val committedToken = latestSuggestions
-                        .firstOrNull { it.sourceComposing == currentState.composingWord && it.isTransliteration }
-                        ?.takeIf { deps.settingsRepository.settings.value.hinglishAutoConvertOnSpace && currentState.activeLanguage == LanguageId.HINGLISH }
-                        ?.text ?: currentState.composingWord
-                    commitPendingHinglishBeforeDelimiter(" ")
-                    if (learningAllowed) {
-                        deps.predictionEngine.recordCommittedWord(
-                            previousWord = beforeWords.dropLast(1).lastOrNull(),
-                            committedWord = committedToken,
-                            language = currentState.activeLanguage
-                        )
+                    val composingShortcut = deps.shortcutRepository.findMatchingTrigger(currentState.composingWord)
+                        ?.takeIf { !it.requireConfirm && !currentState.isPasswordField }
+                    if (composingShortcut != null && tryExpandShortcut(composingShortcut, trailingSpace = true)) {
+                        trackedCurrentToken = ""
+                        clearComposingState()
+                        evaluateIntelligenceForCursor(currentState.isPasswordField, forceNextWord = true)
+                    } else {
+                        val committedToken = latestSuggestions
+                            .firstOrNull { it.sourceComposing == currentState.composingWord && it.isTransliteration }
+                            ?.takeIf { deps.settingsRepository.settings.value.hinglishAutoConvertOnSpace && currentState.activeLanguage == LanguageId.HINGLISH }
+                            ?.text ?: currentState.composingWord
+                        commitPendingHinglishBeforeDelimiter(" ")
+                        if (learningAllowed) {
+                            deps.predictionEngine.recordCommittedWord(
+                                previousWord = beforeWords.dropLast(1).lastOrNull(),
+                                committedWord = committedToken,
+                                language = currentState.activeLanguage
+                            )
+                        }
+                        clearComposingState()
+                        evaluateIntelligenceForCursor(currentState.isPasswordField)
                     }
-                    clearComposingState()
-                    evaluateIntelligenceForCursor(currentState.isPasswordField)
                 } else {
-                    val autoShortcut = pendingShortcut?.takeIf { !it.requireConfirm && !currentState.isPasswordField }
+                    val beforeToken = if (!currentState.isPasswordField) {
+                        extractTrailingNonSpaceToken(inputController.getTextBeforeCursor(32))
+                    } else {
+                        ""
+                    }
+                    val resolvedShortcut = pendingShortcut
+                        ?: if (beforeToken.isNotEmpty()) deps.shortcutRepository.findMatchingTrigger(beforeToken) else null
+                    val autoShortcut = resolvedShortcut?.takeIf { !it.requireConfirm && !currentState.isPasswordField }
                     if (autoShortcut != null && tryExpandShortcut(autoShortcut, trailingSpace = true)) {
                         trackedCurrentToken = ""
                         clearComposingState()
+                        evaluateIntelligenceForCursor(currentState.isPasswordField, forceNextWord = true)
                     } else {
                         val wordToLearn = trackedCurrentToken.ifBlank { beforeWords.lastOrNull().orEmpty() }
                         if (learningAllowed && wordToLearn.isNotEmpty()) {
@@ -1280,6 +1318,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
     }
 
+    override fun resolveGifFile(relativePath: String): File? {
+        return deps.localGifRepository.resolveGifFile(relativePath)
+    }
+
     override fun onOpenSettingsProductivity() {
         openSettingsTab("productivity")
     }
@@ -1386,6 +1428,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         replaceSelectionOnly: Boolean,
         replaceCharCount: Int
     ) {
+        if (stateMachine.state.value.composingWord.isNotEmpty()) {
+            inputController.finishComposingText()
+            clearComposingState()
+        }
         if (replaceSelectionOnly) {
             inputController.commitText(replacement, 1)
         } else {
@@ -1563,13 +1609,20 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
         val state = stateMachine.state.value
         val before = inputController.getTextBeforeCursor(64).toString()
+        val nonSpaceToken = extractTrailingNonSpaceToken(before)
         val rawCursorToken = extractTrailingToken(before)
         val token = when {
             forceNextWord -> ""
             !forcedToken.isNullOrEmpty() -> forcedToken
-            else -> rawCursorToken
+            rawCursorToken.isNotEmpty() -> rawCursorToken
+            else -> ""
         }
-        val shortcutMatch = if (token.isNotEmpty()) deps.shortcutRepository.findMatchingTrigger(token) else null
+        val shortcutMatch = if (!forceNextWord) {
+            (nonSpaceToken.takeIf { it.isNotEmpty() }?.let { deps.shortcutRepository.findMatchingTrigger(it) })
+                ?: (token.takeIf { it.isNotEmpty() }?.let { deps.shortcutRepository.findMatchingTrigger(it) })
+        } else {
+            null
+        }
         pendingShortcut = shortcutMatch
 
         val ai = deps.settingsRepository.settings.value.ai
@@ -1577,47 +1630,66 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         val scope = serviceScope ?: return
         val cachedPrev1 = trackedPrevWord1
         val cachedPrev2 = trackedPrevWord2
+        val targetLangs = resolveSuggestionLanguages(state.activeLanguage, ai.suggestionLanguageMode)
+        val wantsDevanagariForLatin = ai.suggestionLanguageMode == SuggestionLanguageMode.HINDI_ONLY ||
+            ai.suggestionLanguageMode == SuggestionLanguageMode.ALL_COMBINED
 
         suggestionJob?.cancel()
-        suggestionJob = scope.launch {
-            val chips = withContext(deps.dispatchers.default) {
-                buildList {
-                    if (shortcutMatch != null) {
-                        add(
-                            SuggestionChip(
-                                text = "${shortcutMatch.trigger} → ${shortcutMatch.expansion}",
-                                sourceComposing = shortcutMatch.trigger,
-                                isPrimary = true,
-                                isShortcutExpansion = true
-                            )
+        suggestionJob = scope.launch(deps.dispatchers.mainImmediate) {
+            val chips = buildList {
+                if (shortcutMatch != null) {
+                    add(
+                        SuggestionChip(
+                            text = "${shortcutMatch.trigger} → ${shortcutMatch.expansion}",
+                            sourceComposing = shortcutMatch.trigger,
+                            isPrimary = true,
+                            isShortcutExpansion = true
                         )
-                    }
-                    if (token.isNotEmpty()) {
-                        // 1. Exact known typo correction (English only)
-                        if (ai.autoSpellCorrectionEnabled && state.activeLanguage == LanguageId.ENGLISH && token.length >= 2) {
-                            deps.spellChecker.getExactTypo(token, state.activeLanguage)?.let { exact ->
-                                add(
-                                    SuggestionChip(
-                                        text = exact,
-                                        sourceComposing = token,
-                                        isSpellingCorrection = true,
-                                        isPrimary = size == 0
-                                    )
+                    )
+                }
+                if (token.isNotEmpty()) {
+                    // 1. Exact known typo correction (when English suggestions active)
+                    if (ai.autoSpellCorrectionEnabled && LanguageId.ENGLISH in targetLangs && token.length >= 2) {
+                        deps.spellChecker.getExactTypo(token, LanguageId.ENGLISH)?.let { exact ->
+                            add(
+                                SuggestionChip(
+                                    text = exact,
+                                    sourceComposing = token,
+                                    isSpellingCorrection = true,
+                                    isPrimary = size == 0
                                 )
+                            )
+                        }
+                    }
+                    // 2. Real-time smart word completions honoring SuggestionLanguageMode
+                    if (ai.smartWordSuggestionsEnabled) {
+                        if (wantsDevanagariForLatin && token.all { it in 'a'..'z' || it in 'A'..'Z' }) {
+                            val hiTranslit = deps.languageEngines[LanguageId.HINGLISH]
+                                ?.getSuggestions(token, maxResults = 2)
+                                .orEmpty()
+                                .filter { it.text.any { ch -> ch in '\u0900'..'\u097F' } }
+                            hiTranslit.forEach { tr ->
+                                if (size < 3 && none { it.text == tr.text }) {
+                                    add(
+                                        SuggestionChip(
+                                            text = tr.text,
+                                            sourceComposing = token,
+                                            isTransliteration = true,
+                                            isPrimary = size == 0
+                                        )
+                                    )
+                                }
                             }
                         }
-                        // 2. Language-strict smart word completions:
-                        //    - ENGLISH: English + Hinglish suggestions
-                        //    - HINDI: strictly Hindi (Devanagari) ONLY
-                        //    - HINGLISH: Hinglish + English suggestions
-                        if (ai.smartWordSuggestionsEnabled) {
+                        for (lang in targetLangs) {
+                            if (size >= 3) break
                             val completions = deps.predictionEngine.getCompletions(
                                 prefix = token,
-                                language = state.activeLanguage,
+                                language = lang,
                                 maxResults = 3
                             )
                             completions.forEach { cand ->
-                                val langOk = if (state.activeLanguage == LanguageId.HINDI) {
+                                val langOk = if (lang == LanguageId.HINDI) {
                                     cand.text.any { it in '\u0900'..'\u097F' }
                                 } else {
                                     true
@@ -1633,71 +1705,91 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                                 }
                             }
                         }
-                        // 3. Fuzzy edit-distance spelling suggestions for English only
-                        if (ai.autoSpellCorrectionEnabled && state.activeLanguage == LanguageId.ENGLISH && token.length >= 2 && size < 3) {
-                            val midSentenceCap = isMidSentenceCapitalized(before, token)
-                            val corrections = deps.spellChecker.getCorrections(
-                                word = token,
-                                language = state.activeLanguage,
-                                isMidSentenceCapitalized = midSentenceCap,
-                                maxResults = 2
-                            )
-                            corrections.forEach { corr ->
-                                if (size < 3 && none { it.text.equals(corr, ignoreCase = false) }) {
-                                    add(
-                                        SuggestionChip(
-                                            text = corr,
-                                            sourceComposing = token,
-                                            isSpellingCorrection = true,
-                                            isPrimary = size == 0
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    } else if (
-                        ai.nextWordPredictionEnabled &&
-                        (forceNextWord || before.isBlank() || before.last().isWhitespace() || before.last() in ".!?।,")
-                    ) {
-                        val cursorPrev = extractLastTwoWords(before)
-                        val prevWords = if (cursorPrev.isNotEmpty()) {
-                            cursorPrev
-                        } else {
-                            listOfNotNull(
-                                cachedPrev2.takeIf { it.isNotEmpty() },
-                                cachedPrev1.takeIf { it.isNotEmpty() }
-                            )
-                        }
-                        val nextWords = deps.predictionEngine.predictNextWords(
-                            previousWords = prevWords,
-                            language = state.activeLanguage,
-                            maxResults = 3
+                    }
+                    // 3. Fuzzy edit-distance spelling suggestions when English active
+                    if (ai.autoSpellCorrectionEnabled && LanguageId.ENGLISH in targetLangs && token.length >= 2 && size < 3) {
+                        val midSentenceCap = isMidSentenceCapitalized(before, token)
+                        val corrections = deps.spellChecker.getCorrections(
+                            word = token,
+                            language = LanguageId.ENGLISH,
+                            isMidSentenceCapitalized = midSentenceCap,
+                            maxResults = 2
                         )
-                        nextWords.forEachIndexed { idx, cand ->
-                            val langOk = if (state.activeLanguage == LanguageId.HINDI) {
-                                cand.text.any { it in '\u0900'..'\u097F' }
-                            } else {
-                                true
-                            }
-                            if (langOk) {
+                        corrections.forEach { corr ->
+                            if (size < 3 && none { it.text.equals(corr, ignoreCase = false) }) {
                                 add(
                                     SuggestionChip(
-                                        text = cand.text,
-                                        sourceComposing = "",
-                                        isNextWordPrediction = true,
-                                        isPrimary = idx == 0
+                                        text = corr,
+                                        sourceComposing = token,
+                                        isSpellingCorrection = true,
+                                        isPrimary = size == 0
                                     )
                                 )
                             }
                         }
                     }
-                }.take(3)
-            }
+                } else if (
+                    ai.nextWordPredictionEnabled &&
+                    (forceNextWord || before.isBlank() || before.last().isWhitespace() || before.last() in ".!?।,")
+                ) {
+                    val cursorPrev = extractLastTwoWords(before)
+                    val prevWords = if (cursorPrev.isNotEmpty()) {
+                        cursorPrev
+                    } else {
+                        listOfNotNull(
+                            cachedPrev2.takeIf { it.isNotEmpty() },
+                            cachedPrev1.takeIf { it.isNotEmpty() }
+                        )
+                    }
+                    for (lang in targetLangs) {
+                        if (size >= 3) break
+                        val nextWords = deps.predictionEngine.predictNextWords(
+                            previousWords = prevWords,
+                            language = lang,
+                            maxResults = 3
+                        )
+                        nextWords.forEach { cand ->
+                            val langOk = if (lang == LanguageId.HINDI) {
+                                cand.text.any { it in '\u0900'..'\u097F' }
+                            } else {
+                                true
+                            }
+                            if (langOk && size < 3 && none { it.text == cand.text }) {
+                                add(
+                                    SuggestionChip(
+                                        text = cand.text,
+                                        sourceComposing = "",
+                                        isNextWordPrediction = true,
+                                        isPrimary = size == 0
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }.take(3)
             if (stateMachine.currentRevision == expectedRevision) {
                 latestSuggestions = chips
                 updateToolbarNow()
             }
         }
+    }
+
+    private fun resolveSuggestionLanguages(
+        keyboardLang: LanguageId,
+        mode: SuggestionLanguageMode
+    ): List<LanguageId> = when (mode) {
+        SuggestionLanguageMode.AUTO_KEYBOARD -> listOf(keyboardLang)
+        SuggestionLanguageMode.ENGLISH_ONLY -> listOf(LanguageId.ENGLISH)
+        SuggestionLanguageMode.HINDI_ONLY -> listOf(LanguageId.HINDI)
+        SuggestionLanguageMode.HINGLISH_ONLY -> listOf(LanguageId.HINGLISH)
+        SuggestionLanguageMode.EN_AND_HINGLISH -> listOf(LanguageId.ENGLISH, LanguageId.HINGLISH)
+        SuggestionLanguageMode.ALL_COMBINED -> listOf(
+            keyboardLang,
+            LanguageId.ENGLISH,
+            LanguageId.HINGLISH,
+            LanguageId.HINDI
+        ).distinct()
     }
 
     private fun pushWordToTrackedHistory(word: String) {
@@ -1727,14 +1819,43 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     private fun tryExpandShortcut(shortcut: CustomShortcutItem, trailingSpace: Boolean): Boolean {
-        val before = inputController.getTextBeforeCursor(shortcut.trigger.length + 4)
-        val token = extractTrailingToken(before)
-        if (!token.equals(shortcut.trigger, ignoreCase = true)) return false
-        inputController.deleteBeforeCursor(token.length)
+        val composing = stateMachine.state.value.composingWord
+        if (composing.equals(shortcut.trigger, ignoreCase = true)) {
+            inputController.setComposingText("", 1)
+            inputController.finishComposingText()
+            clearComposingState()
+            val output = if (trailingSpace) "${shortcut.expansion} " else shortcut.expansion
+            inputController.commitText(output, 1)
+            pendingShortcut = null
+            trackedCurrentToken = ""
+            return true
+        }
+        val before = inputController.getTextBeforeCursor(shortcut.trigger.length + 8)
+        val nonSpaceToken = extractTrailingNonSpaceToken(before)
+        val wordToken = extractTrailingToken(before)
+        val styledTrigger = UnicodeFontStyler.transformText(shortcut.trigger, stateMachine.state.value.activeFontStyle)
+        val deleteLen = when {
+            nonSpaceToken.equals(shortcut.trigger, ignoreCase = true) ||
+                nonSpaceToken.equals(styledTrigger, ignoreCase = true) -> nonSpaceToken.length
+            wordToken.equals(shortcut.trigger, ignoreCase = true) ||
+                wordToken.equals(styledTrigger, ignoreCase = true) -> wordToken.length
+            trackedCurrentToken.equals(shortcut.trigger, ignoreCase = true) -> trackedCurrentToken.length
+            else -> 0
+        }
+        if (deleteLen <= 0) return false
+        inputController.deleteBeforeCursor(deleteLen)
         val output = if (trailingSpace) "${shortcut.expansion} " else shortcut.expansion
         inputController.commitText(output, 1)
         pendingShortcut = null
+        trackedCurrentToken = ""
         return true
+    }
+
+    private fun extractTrailingNonSpaceToken(before: CharSequence): String {
+        if (before.isEmpty()) return ""
+        var i = before.length - 1
+        while (i >= 0 && !before[i].isWhitespace()) i--
+        return before.subSequence(i + 1, before.length).toString()
     }
 
     private fun extractTrailingToken(before: CharSequence): String {
@@ -2245,28 +2366,69 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         suggestionJob?.cancel()
         val state = stateMachine.state.value
         if (state.isPasswordField || composing.isBlank()) {
+            pendingShortcut = null
             latestSuggestions = emptyList()
             updateToolbarNow()
             return
         }
+        val shortcutMatch = deps.shortcutRepository.findMatchingTrigger(composing)
+        pendingShortcut = shortcutMatch
+
         val expectedRevision = stateMachine.currentRevision
         val engine = activeEngine()
         val scope = serviceScope ?: return
+        val ai = deps.settingsRepository.settings.value.ai
+        val gamingMode = deps.settingsRepository.settings.value.advanced.gamingModeEnabled
+        val targetLangs = resolveSuggestionLanguages(state.activeLanguage, ai.suggestionLanguageMode)
 
-        suggestionJob = scope.launch {
-            val chips = withContext(deps.dispatchers.default) {
-                val baseChips = engine.getSuggestions(composing, maxResults = 3)
-                val ai = deps.settingsRepository.settings.value.ai
-                val gamingMode = deps.settingsRepository.settings.value.advanced.gamingModeEnabled
-                if (!gamingMode && ai.smartWordSuggestionsEnabled && baseChips.size < 3) {
-                    val extra = deps.predictionEngine.getCompletions(composing, state.activeLanguage, 3)
-                        .map { SuggestionChip(text = it.text, sourceComposing = composing) }
-                        .filter { cand -> baseChips.none { it.text == cand.text } }
-                    (baseChips + extra).take(3)
-                } else {
-                    baseChips
+        suggestionJob = scope.launch(deps.dispatchers.mainImmediate) {
+            val chips = buildList {
+                if (shortcutMatch != null) {
+                    add(
+                        SuggestionChip(
+                            text = "${shortcutMatch.trigger} → ${shortcutMatch.expansion}",
+                            sourceComposing = shortcutMatch.trigger,
+                            isPrimary = true,
+                            isShortcutExpansion = true
+                        )
+                    )
                 }
-            }
+                if (!gamingMode) {
+                    val baseChips = when (ai.suggestionLanguageMode) {
+                        SuggestionLanguageMode.ENGLISH_ONLY -> emptyList()
+                        else -> engine.getSuggestions(composing, maxResults = 3)
+                    }
+                    baseChips.forEach { chip ->
+                        if (size < 3 && none { it.text == chip.text }) {
+                            add(
+                                if (ai.suggestionLanguageMode == SuggestionLanguageMode.HINDI_ONLY &&
+                                    !chip.text.any { it in '\u0900'..'\u097F' }
+                                ) {
+                                    return@forEach
+                                } else {
+                                    chip.copy(isPrimary = size == 0)
+                                }
+                            )
+                        }
+                    }
+                    if (ai.smartWordSuggestionsEnabled && size < 3) {
+                        for (lang in targetLangs) {
+                            if (size >= 3) break
+                            val extra = deps.predictionEngine.getCompletions(composing, lang, 3)
+                            extra.forEach { cand ->
+                                val langOk = if (ai.suggestionLanguageMode == SuggestionLanguageMode.HINDI_ONLY) {
+                                    cand.text.any { it in '\u0900'..'\u097F' }
+                                } else {
+                                    true
+                                }
+                                if (langOk && size < 3 && none { it.text == cand.text }) {
+                                    add(SuggestionChip(text = cand.text, sourceComposing = composing, isPrimary = size == 0))
+                                }
+                            }
+                        }
+                    }
+                }
+            }.take(3)
             if (stateMachine.currentRevision == expectedRevision) {
                 latestSuggestions = chips
                 updateToolbarNow()

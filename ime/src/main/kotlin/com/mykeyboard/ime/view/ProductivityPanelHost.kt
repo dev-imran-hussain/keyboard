@@ -23,11 +23,13 @@ import com.mykeyboard.core.model.LocalGifItem
 import com.mykeyboard.core.model.PanelMode
 import com.mykeyboard.core.model.QuickContactItem
 import com.mykeyboard.core.model.SnippetItem
+import com.mykeyboard.data.productivity.AnimatedGifView
 import com.mykeyboard.data.productivity.EmojiCatalog
 import com.mykeyboard.data.productivity.EmojiCategory
 import com.mykeyboard.data.productivity.KaomojiAndSymbolsCatalog
 import com.mykeyboard.data.productivity.SymbolGroup
 import com.mykeyboard.language.StrokePoint
+import java.io.File
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -58,6 +60,7 @@ class ProductivityPanelHost(
         fun onClearUnpinnedClipboard()
         fun onLoadMoreClipboard()
         fun onSendGif(item: LocalGifItem)
+        fun resolveGifFile(relativePath: String): File? = null
         fun onOpenSettingsProductivity()
         fun onOpenSettingsMain()
         fun onOpenSettingsThemes()
@@ -1079,7 +1082,9 @@ class ProductivityPanelHost(
             footer.addView(
                 makeIconButton(
                     icon = PanelIconKind.PIN,
-                    tint = if (item.isPinned) palette.accent else palette.textSecondary,
+                    tint = if (item.isPinned) palette.onAccent else palette.textSecondary,
+                    fillColor = if (item.isPinned) palette.accent else palette.container,
+                    strokeColor = if (item.isPinned) palette.onAccentContainer else palette.hairline,
                     contentDesc = if (item.isPinned) "Unpin clip" else "Pin clip"
                 ) { callbacks.onTogglePinClipboard(item) }
             )
@@ -1220,26 +1225,45 @@ class ProductivityPanelHost(
             return
         }
 
-        val cols = if (isWideViewport()) 3 else 2
+        val cols = if (isWideViewport()) 4 else 3
+        val tileHeight = dp(92)
         var idx = 0
         while (idx < localGifs.size) {
             val row = LinearLayout(context).apply { orientation = HORIZONTAL }
             for (c in 0 until cols) {
                 val gif = localGifs.getOrNull(idx + c)
                 if (gif != null) {
-                    val kb = (gif.sizeBytes / 1024L).coerceAtLeast(1L)
+                    val gifFile = callbacks.resolveGifFile(gif.filePath)
+                    val tile = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        gravity = Gravity.CENTER
+                        contentDescription = "Send GIF"
+                        background = panelRippleDrawable(
+                            fillColor = palette.containerHigh,
+                            rippleColor = palette.ripple,
+                            cornerPx = 12f * density,
+                            strokeColor = palette.hairline,
+                            strokeWidthPx = dp(1)
+                        )
+                        setPadding(dp(2), dp(2), dp(2), dp(2))
+                        setOnClickListener { callbacks.onSendGif(gif) }
+                        addView(
+                            AnimatedGifView(context, cornerRadiusDp = 10f).apply {
+                                setGifFile(gifFile)
+                            },
+                            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+                        )
+                    }
                     row.addView(
-                        makeTwoLineInsertCard(
-                            title = gif.displayName,
-                            body = "$kb KB • Tap to send",
-                            badge = "GIF"
-                        ) { callbacks.onSendGif(gif) },
-                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        tile,
+                        LayoutParams(0, tileHeight, 1f).apply {
                             setMargins(dp(3), dp(3), dp(3), dp(3))
                         }
                     )
                 } else {
-                    row.addView(View(context), LayoutParams(0, 1, 1f))
+                    row.addView(View(context), LayoutParams(0, tileHeight, 1f).apply {
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
+                    })
                 }
             }
             contentColumn.addView(row)
@@ -1789,12 +1813,20 @@ class ProductivityPanelHost(
         icon: PanelIconKind,
         tint: Int,
         contentDesc: String,
+        fillColor: Int = palette.container,
+        strokeColor: Int? = null,
         onClick: () -> Unit
     ): LinearLayout {
         return LinearLayout(context).apply {
             gravity = Gravity.CENTER
             contentDescription = contentDesc
-            background = panelRippleDrawable(palette.container, palette.ripple, 22f * density)
+            background = panelRippleDrawable(
+                fillColor = fillColor,
+                rippleColor = palette.ripple,
+                cornerPx = 22f * density,
+                strokeColor = strokeColor,
+                strokeWidthPx = if (strokeColor != null) dp(1) else 0
+            )
             setOnClickListener { onClick() }
             addView(
                 ImageView(context).apply {

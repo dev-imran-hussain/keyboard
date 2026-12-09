@@ -1,5 +1,7 @@
 package com.mykeyboard.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -57,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,7 +102,9 @@ import com.mykeyboard.ui.design.LocalAdaptiveWindowMetrics
 import com.mykeyboard.ui.design.SectionHeader
 import com.mykeyboard.ui.design.StatePlaceholderCard
 import com.mykeyboard.ui.design.StatusPillBadge
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -129,6 +135,7 @@ fun AppearanceScreen(
     val themes by themeRepository.themes.collectAsState()
     val customFonts by themeRepository.customFonts.collectAsState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val metrics = LocalAdaptiveWindowMetrics.current
 
     var activeSection by remember(initialSection) { mutableStateOf(initialSection) }
@@ -177,6 +184,53 @@ fun AppearanceScreen(
     var draftAccentColor by remember { mutableIntStateOf(activeTheme.accentColor) }
     var activeColorSlot by remember { mutableStateOf(ThemeColorSlot.BACKGROUND) }
     var selectedPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var activeThemePhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var draftPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(activeTheme.backgroundPath, activeTheme.type) {
+        val bgPath = if (activeTheme.type == ThemeType.CUSTOM_PHOTO) {
+            themeRepository.resolveBackgroundPath(activeTheme.backgroundPath)
+        } else {
+            null
+        }
+        activeThemePhotoBitmap = if (bgPath != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = 2
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    BitmapFactory.decodeFile(bgPath, opts)
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(selectedPhotoUri) {
+        val uri = selectedPhotoUri
+        draftPhotoBitmap = if (uri != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    var sample = 1
+                    while ((bounds.outWidth / sample) > 1080 || (bounds.outHeight / sample) > 720) {
+                        sample *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+    }
 
     fun seedDraftFromActiveTheme(nameOverride: String? = null) {
         customName = nameOverride ?: "${activeTheme.name} Custom"
@@ -201,6 +255,9 @@ fun AppearanceScreen(
         if (uri != null) {
             selectedPhotoUri = uri
             seedDraftFromActiveTheme("Photo Theme")
+            draftTransparency = 0.42f
+            draftBorders = true
+            draftIsGradient = false
             showCustomizerSheet = true
         }
     }
@@ -277,6 +334,7 @@ fun AppearanceScreen(
                     showNumberRow = settings.typing.showNumberRow,
                     overrideFontName = settings.appearance.overrideFontName,
                     overrideTypeface = resolvedTypeface,
+                    backgroundBitmap = activeThemePhotoBitmap,
                     keyGapScale = settings.typing.keyGapScale,
                     height = if (settings.typing.showNumberRow) 128.dp else 108.dp
                 )
@@ -367,6 +425,24 @@ fun AppearanceScreen(
         secondaryContent = {
             when (activeSection) {
                 AppearanceSection.THEMES -> {
+                    ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)) {
+                        SectionHeader(
+                            title = "Photo Theme Studio",
+                            subtitle = "Pick any photo from your gallery and tune key transparency & contrast with live keyboard preview"
+                        )
+                        Button(
+                            onClick = { photoPicker.launch(arrayOf("image/*")) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(AppIcons.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Choose Photo & Preview Keyboard")
+                        }
+                    }
+
                     SectionHeader(
                         title = "Theme Gallery",
                         subtitle = "Tap any theme to apply immediately across the keyboard"
@@ -616,6 +692,80 @@ fun AppearanceScreen(
                                     updateEditingChannel((0xFF shl 24) or (curR shl 16) or (curG shl 8) or b)
                                 }
                             )
+                        }
+
+                        // Independent Suggested Words color selector distinct from Top Bar background
+                        val previewBarBgStart = settings.toolbar.toolbarGradientStartColor ?: activeTheme.backgroundColor
+                        val previewBarBgEnd = settings.toolbar.toolbarGradientEndColor ?: activeTheme.backgroundSecondaryColor
+                        val activeSugWordColor = settings.toolbar.suggestionTextColor ?: activeTheme.accentColor
+                        Text(
+                            text = "Suggested Words Color (Distinct from Top Bar)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.horizontalGradient(listOf(Color(previewBarBgStart), Color(previewBarBgEnd)))),
+                            color = Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf("hello", "world", "mykeyboard").forEachIndexed { idx, w ->
+                                    Text(
+                                        text = w,
+                                        color = Color(activeSugWordColor),
+                                        style = if (idx == 0) {
+                                            MaterialTheme.typography.titleSmall
+                                        } else {
+                                            MaterialTheme.typography.bodyMedium
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        val suggestionColorSwatches = listOf(
+                            "Auto Contrast" to null,
+                            "Cream White" to 0xFFFFF8F0.toInt(),
+                            "Soft Gold" to 0xFFFFD54F.toInt(),
+                            "Mint Cyan" to 0xFF64FFDA.toInt(),
+                            "Blush Pink" to 0xFFFF80AB.toInt(),
+                            "Ink Dark" to 0xFF141824.toInt()
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            suggestionColorSwatches.forEach { (label, argb) ->
+                                FilterChip(
+                                    selected = settings.toolbar.suggestionTextColor == argb,
+                                    onClick = {
+                                        settingsRepository.update { cur ->
+                                            cur.copy(toolbar = cur.toolbar.copy(suggestionTextColor = argb))
+                                        }
+                                    },
+                                    leadingIcon = {
+                                        if (argb != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .background(Color(argb), CircleShape)
+                                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                            )
+                                        }
+                                    },
+                                    label = { Text(label) },
+                                    modifier = Modifier.heightIn(min = 42.dp)
+                                )
+                            }
                         }
 
                         val currentTools = settings.toolbar.topBarTools
@@ -1284,9 +1434,24 @@ fun AppearanceScreen(
                         languageLabel = settings.activeLanguage.displayLabel,
                         showNumberRow = settings.typing.showNumberRow,
                         overrideTypeface = previewTypeface,
+                        backgroundBitmap = if (selectedPhotoUri != null) draftPhotoBitmap else null,
                         keyGapScale = settings.typing.keyGapScale,
-                        height = 104.dp
+                        height = 112.dp
                     )
+                    if (selectedPhotoUri != null) {
+                        OutlinedButton(
+                            onClick = { photoPicker.launch(arrayOf("image/*")) },
+                            enabled = !isImporting,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(AppIcons.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Choose Different Photo")
+                        }
+                    }
                 }
 
                 Column(

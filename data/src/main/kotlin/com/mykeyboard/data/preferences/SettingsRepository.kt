@@ -24,6 +24,7 @@ import com.mykeyboard.core.model.LanguageId
 import com.mykeyboard.core.model.LanguagePreferences
 import com.mykeyboard.core.model.LayoutFormFactor
 import com.mykeyboard.core.model.StylishFontStyle
+import com.mykeyboard.core.model.SuggestionLanguageMode
 import com.mykeyboard.core.model.ToolbarPreferences
 import com.mykeyboard.core.model.ToolbarTool
 import com.mykeyboard.core.model.TypingPreferences
@@ -163,6 +164,8 @@ class DataStoreSettingsRepository(
                     if (gradStart != null) prefs[KEY_TOOLBAR_GRADIENT_START] = gradStart else prefs.remove(KEY_TOOLBAR_GRADIENT_START)
                     val gradEnd = updated.toolbar.toolbarGradientEndColor
                     if (gradEnd != null) prefs[KEY_TOOLBAR_GRADIENT_END] = gradEnd else prefs.remove(KEY_TOOLBAR_GRADIENT_END)
+                    val sugColor = updated.toolbar.suggestionTextColor
+                    if (sugColor != null) prefs[KEY_SUGGESTION_TEXT_COLOR] = sugColor else prefs.remove(KEY_SUGGESTION_TEXT_COLOR)
                     prefs[KEY_ACTIVE_THEME_ID] = updated.appearance.activeThemeId
                     prefs[KEY_ACTIVE_PROFILE_ID] = updated.appearance.activeProfileId
                     prefs[KEY_RGB_ANIMATED] = updated.appearance.rgbAnimationsEnabled
@@ -194,6 +197,7 @@ class DataStoreSettingsRepository(
                     prefs[KEY_VOICE_TYPING] = updated.ai.voiceTypingEnabled
                     prefs[KEY_TRANSLATE_SRC] = updated.ai.translationSourceCode
                     prefs[KEY_TRANSLATE_TGT] = updated.ai.translationTargetCode
+                    prefs[KEY_SUGGESTION_LANG_MODE] = updated.ai.suggestionLanguageMode.id
                     prefs[KEY_FORM_FACTOR] = updated.advanced.formFactor.name
                     prefs[KEY_ONE_HAND_WIDTH] = updated.advanced.oneHandedWidthFraction
                     prefs[KEY_SPLIT_GAP] = updated.advanced.splitGapDp
@@ -272,7 +276,8 @@ class DataStoreSettingsRepository(
             suggestionSizeScale = (this[KEY_SUGGESTION_SIZE_SCALE] ?: 1.20f).coerceIn(0.80f, 1.55f),
             toolbarGradientEnabled = this[KEY_TOOLBAR_GRADIENT_ENABLED] ?: true,
             toolbarGradientStartColor = this[KEY_TOOLBAR_GRADIENT_START],
-            toolbarGradientEndColor = this[KEY_TOOLBAR_GRADIENT_END]
+            toolbarGradientEndColor = this[KEY_TOOLBAR_GRADIENT_END],
+            suggestionTextColor = this[KEY_SUGGESTION_TEXT_COLOR]
         )
         val appearance = AppearancePreferences(
             activeThemeId = this[KEY_ACTIVE_THEME_ID] ?: BuiltInThemes.Dark.id,
@@ -304,7 +309,10 @@ class DataStoreSettingsRepository(
             translationEnabled = this[KEY_TRANSLATION] ?: true,
             voiceTypingEnabled = this[KEY_VOICE_TYPING] ?: true,
             translationSourceCode = this[KEY_TRANSLATE_SRC] ?: "en",
-            translationTargetCode = this[KEY_TRANSLATE_TGT] ?: "hi"
+            translationTargetCode = this[KEY_TRANSLATE_TGT] ?: "hi",
+            suggestionLanguageMode = this[KEY_SUGGESTION_LANG_MODE]?.let { id ->
+                SuggestionLanguageMode.entries.firstOrNull { it.id == id }
+            } ?: SuggestionLanguageMode.AUTO_KEYBOARD
         )
 
         val advanced = AdvancedModePreferences(
@@ -375,6 +383,7 @@ class DataStoreSettingsRepository(
         val KEY_TOOLBAR_GRADIENT_ENABLED = booleanPreferencesKey("toolbar_gradient_enabled")
         val KEY_TOOLBAR_GRADIENT_START = intPreferencesKey("toolbar_gradient_start_color")
         val KEY_TOOLBAR_GRADIENT_END = intPreferencesKey("toolbar_gradient_end_color")
+        val KEY_SUGGESTION_TEXT_COLOR = intPreferencesKey("toolbar_suggestion_text_color")
         val KEY_ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val KEY_ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
         val KEY_RGB_ANIMATED = booleanPreferencesKey("rgb_animations_enabled")
@@ -396,6 +405,7 @@ class DataStoreSettingsRepository(
         val KEY_VOICE_TYPING = booleanPreferencesKey("ai_voice_typing")
         val KEY_TRANSLATE_SRC = stringPreferencesKey("ai_translate_src")
         val KEY_TRANSLATE_TGT = stringPreferencesKey("ai_translate_tgt")
+        val KEY_SUGGESTION_LANG_MODE = stringPreferencesKey("ai_suggestion_lang_mode")
         val KEY_FORM_FACTOR = stringPreferencesKey("adv_form_factor")
         val KEY_ONE_HAND_WIDTH = floatPreferencesKey("adv_one_hand_width")
         val KEY_SPLIT_GAP = floatPreferencesKey("adv_split_gap_dp")

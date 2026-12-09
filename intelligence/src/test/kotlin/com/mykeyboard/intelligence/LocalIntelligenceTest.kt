@@ -160,4 +160,28 @@ class LocalIntelligenceTest {
         )
         assertTrue(hindiResults.isEmpty())
     }
+
+    @Test
+    fun `offline grammar and sentence rewrite polish punctuation and shorthand accurately`() = runTest {
+        val grammar = OfflineGrammarAndSentenceEngine()
+        val gRes = grammar.checkGrammar(
+            text = "im going to office ,pls wait!!",
+            language = LanguageId.ENGLISH,
+            enabled = true,
+            privacyAllowed = true
+        )
+        assertTrue(gRes is AiResult.Success)
+        val gSuccess = gRes as AiResult.Success
+        assertTrue(gSuccess.value.corrected.startsWith("I'm going to office,"))
+
+        val rewriteRes = grammar.correctSentence(
+            text = "u pls send msg bcz im late",
+            language = LanguageId.ENGLISH,
+            enabled = true,
+            privacyAllowed = true
+        )
+        assertTrue(rewriteRes is AiResult.Success)
+        val rSuccess = rewriteRes as AiResult.Success
+        assertTrue(rSuccess.value.corrected.contains("You please send message because I'm late."))
+    }
 }

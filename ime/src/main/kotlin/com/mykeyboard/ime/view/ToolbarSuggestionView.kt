@@ -476,6 +476,17 @@ class ToolbarSuggestionView(
         return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
 
+    private fun colorLuminance(color: Int): Float {
+        val r = ((color ushr 16) and 0xFF) / 255f
+        val g = ((color ushr 8) and 0xFF) / 255f
+        val b = (color and 0xFF) / 255f
+        return 0.2126f * r + 0.7152f * g + 0.0722f * b
+    }
+
+    private fun colorLuminanceDistance(c1: Int, c2: Int): Float {
+        return abs(colorLuminance(c1) - colorLuminance(c2))
+    }
+
     private fun drawGradientWave(canvas: Canvas) {
         val p = waveProgress.coerceIn(0f, 1f)
         val halfSpan = (width.toFloat() * 0.92f) * (0.12f + 0.88f * p)
@@ -565,15 +576,43 @@ class ToolbarSuggestionView(
 
         if (suggestionItems.isNotEmpty()) {
             val sBaseline = -(suggestionTextPaint.ascent() + suggestionTextPaint.descent()) / 2f
+            val customSugColor = toolbarPrefs.suggestionTextColor
+            val effectiveBgSample = blendArgb(
+                toolbarPrefs.toolbarGradientStartColor ?: theme.backgroundColor,
+                toolbarPrefs.toolbarGradientEndColor ?: theme.backgroundSecondaryColor,
+                0.5f
+            )
+            val bgLuminance = colorLuminance(effectiveBgSample)
+            val contrastFallbackText = if (bgLuminance > 0.45f) 0xFF141824.toInt() else 0xFFF7F8FC.toInt()
+            val regularSuggestionColor = customSugColor ?: if (colorLuminanceDistance(theme.keyTextColor, effectiveBgSample) >= 0.25f) {
+                theme.keyTextColor
+            } else {
+                contrastFallbackText
+            }
+            val primarySuggestionColor = customSugColor ?: if (colorLuminanceDistance(theme.accentColor, effectiveBgSample) >= 0.20f) {
+                theme.accentColor
+            } else {
+                if (bgLuminance > 0.45f) 0xFF0B57D0.toInt() else 0xFFFFB74D.toInt()
+            }
+
             for (i in suggestionItems.indices) {
                 val (rect, chip) = suggestionItems[i]
-                val isHighlight = chip.isPrimary || chip.isSpellingCorrection || chip.isTransliteration
+                val isHighlight = chip.isPrimary || chip.isSpellingCorrection || chip.isTransliteration || chip.isShortcutExpansion
                 if (isHighlight) {
+                    canvas.drawRoundRect(
+                        rect.left + 2f * density,
+                        rect.top + 2f * density,
+                        rect.right - 2f * density,
+                        rect.bottom - 2f * density,
+                        12f * density,
+                        12f * density,
+                        primaryPillBgPaint
+                    )
                     suggestionTextPaint.typeface = Typeface.DEFAULT_BOLD
-                    suggestionTextPaint.color = theme.accentColor
+                    suggestionTextPaint.color = primarySuggestionColor
                 } else {
                     suggestionTextPaint.typeface = Typeface.DEFAULT
-                    suggestionTextPaint.color = theme.keyTextColor
+                    suggestionTextPaint.color = regularSuggestionColor
                 }
                 suggestionTextPaint.alpha = animAlpha
                 val label = TextUtils.ellipsize(

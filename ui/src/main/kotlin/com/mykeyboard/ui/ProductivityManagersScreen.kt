@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -56,8 +57,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.mykeyboard.core.model.ClipboardItem
 import com.mykeyboard.core.model.CustomShortcutItem
 import com.mykeyboard.core.model.DateFormatPreset
@@ -66,6 +69,7 @@ import com.mykeyboard.core.model.QuickContactType
 import com.mykeyboard.core.model.SnippetItem
 import com.mykeyboard.data.clipboard.ClipboardRepository
 import com.mykeyboard.data.preferences.SettingsRepository
+import com.mykeyboard.data.productivity.AnimatedGifView
 import com.mykeyboard.data.productivity.LocalGifRepository
 import com.mykeyboard.data.productivity.QuickContactRepository
 import com.mykeyboard.data.productivity.ShortcutRepository
@@ -330,23 +334,32 @@ private fun ClipboardManagerSection(
                                         }
                                     }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            clipboardRepository.setPinned(item.id, !item.isPinned)
-                                        }
-                                    },
-                                    modifier = Modifier.size(48.dp)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (item.isPinned) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    }
                                 ) {
-                                    Icon(
-                                        imageVector = AppIcons.PushPin,
-                                        contentDescription = if (item.isPinned) "Unpin clip" else "Pin clip",
-                                        tint = if (item.isPinned) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                clipboardRepository.setPinned(item.id, !item.isPinned)
+                                            }
+                                        },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.PushPin,
+                                            contentDescription = if (item.isPinned) "Unpin clip" else "Pin clip",
+                                            tint = if (item.isPinned) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
                                 }
                                 IconButton(
                                     onClick = {
@@ -418,7 +431,7 @@ private fun SnippetsAndShortcutsSection(
     var editShortcutId by remember { mutableStateOf(0L) }
     var shortcutTrigger by remember { mutableStateOf("") }
     var shortcutExpansion by remember { mutableStateOf("") }
-    var shortcutConfirm by remember { mutableStateOf(true) }
+    var shortcutConfirm by remember { mutableStateOf(false) }
 
     val openNewSnippet = {
         editSnippetId = 0L
@@ -432,7 +445,7 @@ private fun SnippetsAndShortcutsSection(
         editShortcutId = 0L
         shortcutTrigger = ""
         shortcutExpansion = ""
-        shortcutConfirm = true
+        shortcutConfirm = false
         showShortcutSheet = true
     }
 
@@ -971,17 +984,25 @@ private fun LocalGifManagerSection(
     var isImporting by remember { mutableStateOf(false) }
 
     val gifPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
             isImporting = true
             scope.launch {
-                val res = localGifRepository.importGif(uri)
+                var importedCount = 0
+                var lastError: String? = null
+                for (uri in uris) {
+                    localGifRepository.importGif(uri).onSuccess {
+                        importedCount++
+                    }.onFailure { err ->
+                        lastError = err.message ?: "Failed to import GIF"
+                    }
+                }
                 isImporting = false
-                res.onSuccess {
-                    onShowMessage("Imported ${it.displayName}")
-                }.onFailure { err ->
-                    onShowMessage(err.message ?: "Failed to import GIF")
+                if (importedCount > 0) {
+                    onShowMessage("Imported $importedCount GIF${if (importedCount == 1) "" else "s"}")
+                } else if (lastError != null) {
+                    onShowMessage(lastError!!)
                 }
             }
         }
@@ -991,7 +1012,7 @@ private fun LocalGifManagerSection(
         ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
             SectionHeader(
                 title = "Offline Local GIF Vault",
-                subtitle = "No online GIF API is queried. Import local .gif files (max 8 MB each) to send in apps supporting rich keyboard media."
+                subtitle = "No online GIF API is queried. Select one or multiple local .gif files (max 8 MB each) to play and send offline."
             )
             Button(
                 onClick = { gifPicker.launch(arrayOf("image/gif")) },
@@ -1008,7 +1029,7 @@ private fun LocalGifManagerSection(
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                 }
-                Text("Import Local GIF")
+                Text("Import Multiple GIFs")
             }
         }
 
@@ -1016,35 +1037,71 @@ private fun LocalGifManagerSection(
             StatePlaceholderCard(
                 icon = AppIcons.GifBox,
                 title = "No local GIFs imported yet",
-                description = "Tap below to choose a .gif file from your device storage.",
+                description = "Tap below to choose one or multiple .gif files from your device storage.",
                 actionLabel = "Import from Device",
                 onActionClick = { gifPicker.launch(arrayOf("image/gif")) }
             )
         } else {
-            gifs.forEach { gif ->
-                val kb = (gif.sizeBytes / 1024L).coerceAtLeast(1L)
-                ExpressiveSectionCard(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    cornerRadius = 18.dp,
-                    contentPadding = 14.dp
+            val cols = 2
+            val chunkedGifs = gifs.chunked(cols)
+            chunkedGifs.forEach { rowGifs ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(gif.displayName, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "$kb KB • ${gif.mimeType}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
-                            onClick = { scope.launch { localGifRepository.deleteGif(gif.id) } },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete GIF")
+                    for (c in 0 until cols) {
+                        val gif = rowGifs.getOrNull(c)
+                        if (gif != null) {
+                            val kb = (gif.sizeBytes / 1024L).coerceAtLeast(1L)
+                            val gifFile = remember(gif.filePath) {
+                                localGifRepository.resolveGifFile(gif.filePath)
+                            }
+                            ExpressiveSectionCard(
+                                modifier = Modifier.weight(1f),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                cornerRadius = 18.dp,
+                                contentPadding = 10.dp
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        AnimatedGifView(ctx, cornerRadiusDp = 12f)
+                                    },
+                                    update = { view ->
+                                        view.setGifFile(gifFile)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(126.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = gif.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "$kb KB • GIF",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { scope.launch { localGifRepository.deleteGif(gif.id) } },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete GIF")
+                                    }
+                                }
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
