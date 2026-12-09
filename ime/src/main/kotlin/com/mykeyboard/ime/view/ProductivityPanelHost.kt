@@ -1052,30 +1052,31 @@ class ProductivityPanelHost(
                 rippleColor = palette.ripple,
                 cornerPx = 16f * density,
                 strokeColor = if (item.isPinned) palette.accent else palette.hairline,
-                strokeWidthPx = dp(1)
+                strokeWidthPx = dp(if (item.isPinned) 2 else 1)
             )
-            setPadding(dp(12), dp(10), dp(10), dp(8))
+            setPadding(dp(14), dp(12), dp(12), dp(10))
             setOnClickListener { callbacks.onPasteClipboard(item) }
 
             val textView = TextView(context).apply {
                 text = item.content
-                maxLines = 3
+                maxLines = 4
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(cardTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setLineSpacing(dp(2).toFloat(), 1f)
             }
             addView(textView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
             val footer = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6), 0, 0)
+                setPadding(0, dp(8), 0, 0)
             }
             val metaText = TextView(context).apply {
-                val kb = (item.sizeBytes / 1024L).coerceAtLeast(1L)
-                text = if (item.isPinned) "Pinned • $kb KB" else "$kb KB • Tap to paste"
+                text = if (item.isPinned) "Pinned clip • Tap to paste" else "Tap to paste"
                 setTextColor(subTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                alpha = if (item.isPinned) 0.95f else 0.78f
             }
             footer.addView(metaText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -1087,13 +1088,6 @@ class ProductivityPanelHost(
                     strokeColor = if (item.isPinned) palette.onAccentContainer else palette.hairline,
                     contentDesc = if (item.isPinned) "Unpin clip" else "Pin clip"
                 ) { callbacks.onTogglePinClipboard(item) }
-            )
-            footer.addView(
-                makeIconButton(
-                    icon = PanelIconKind.DELETE,
-                    tint = palette.textSecondary,
-                    contentDesc = "Delete clip"
-                ) { callbacks.onDeleteClipboard(item.id) }
             )
             addView(footer)
         }

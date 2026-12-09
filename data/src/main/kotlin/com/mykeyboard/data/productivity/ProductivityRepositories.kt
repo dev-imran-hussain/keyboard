@@ -53,6 +53,7 @@ interface LocalGifRepository {
     val gifs: StateFlow<List<LocalGifItem>>
     suspend fun importGif(sourceUri: Uri, customName: String? = null): Result<LocalGifItem>
     suspend fun deleteGif(id: Long)
+    suspend fun clearAll() = Unit
     fun resolveGifFile(relativePath: String): File?
 }
 
@@ -334,6 +335,15 @@ class RoomProductivityBundle(
             val existing = dao.getById(id) ?: return@withContext
             dao.deleteById(id)
             resolveGifFile(existing.filePath)?.let { file -> runCatching { file.delete() } }
+            Unit
+        }
+
+        override suspend fun clearAll() = withContext(dispatchers.io) {
+            if (!isUserUnlocked()) return@withContext
+            databaseProvider().localGifDao().clearAll()
+            gifsDir.listFiles()?.forEach { file ->
+                if (file.isFile) runCatching { file.delete() }
+            }
             Unit
         }
 

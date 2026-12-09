@@ -2,8 +2,16 @@ package com.mykeyboard.ui
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.LaunchedEffect
+import com.mykeyboard.core.model.FontOption
+import com.mykeyboard.core.model.ThemeType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -89,6 +97,48 @@ fun HomeScreen(
     var imeStatus by remember { mutableStateOf(queryImeStatus(context)) }
     var sandboxText by remember { mutableStateOf("") }
     var passwordTestText by remember { mutableStateOf("") }
+    var activeThemePhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    val resolvedTypeface = remember(
+        settings.appearance.overrideFontName,
+        settings.appearance.overrideCustomFontPath,
+        activeTheme.fontName,
+        activeTheme.customFontPath
+    ) {
+        val fName = settings.appearance.overrideFontName ?: activeTheme.fontName
+        val fPath = if (settings.appearance.overrideFontName != null) {
+            if (settings.appearance.overrideFontName == FontOption.CUSTOM.id) {
+                settings.appearance.overrideCustomFontPath
+            } else {
+                null
+            }
+        } else {
+            activeTheme.customFontPath
+        }
+        val absPath = if (fName == FontOption.CUSTOM.id) themeRepository.resolveFontPath(fPath) else null
+        if (absPath != null) runCatching { Typeface.createFromFile(absPath) }.getOrNull() else null
+    }
+
+    LaunchedEffect(activeTheme.backgroundPath, activeTheme.type) {
+        val bgPath = if (activeTheme.type == ThemeType.CUSTOM_PHOTO) {
+            themeRepository.resolveBackgroundPath(activeTheme.backgroundPath)
+        } else {
+            null
+        }
+        activeThemePhotoBitmap = if (bgPath != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = 2
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    BitmapFactory.decodeFile(bgPath, opts)
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -143,7 +193,12 @@ fun HomeScreen(
                     fontStyle = settings.toolbar.activeFontStyle,
                     languageLabel = settings.activeLanguage.displayLabel,
                     showNumberRow = settings.typing.showNumberRow,
-                    height = if (settings.typing.showNumberRow) 128.dp else 104.dp
+                    overrideFontName = settings.appearance.overrideFontName,
+                    overrideTypeface = resolvedTypeface,
+                    backgroundBitmap = activeThemePhotoBitmap,
+                    keyGapScale = settings.typing.keyGapScale,
+                    toolbarPrefs = settings.toolbar,
+                    typingPrefs = settings.typing
                 )
 
                 FlowRow(

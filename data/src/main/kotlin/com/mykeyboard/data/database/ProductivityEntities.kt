@@ -224,6 +224,9 @@ interface LocalGifDao {
 
     @Query("DELETE FROM local_gifs WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM local_gifs")
+    suspend fun clearAll()
 }
 
 @Dao

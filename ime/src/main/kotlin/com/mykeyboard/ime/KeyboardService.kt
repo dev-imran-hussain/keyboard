@@ -1731,39 +1731,34 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     }
                 } else if (
                     ai.nextWordPredictionEnabled &&
-                    (forceNextWord || before.isBlank() || before.last().isWhitespace() || before.last() in ".!?।,")
+                    before.isNotBlank() &&
+                    (forceNextWord || before.last().isWhitespace() || before.last() in ".!?।,")
                 ) {
                     val cursorPrev = extractLastTwoWords(before)
-                    val prevWords = if (cursorPrev.isNotEmpty()) {
-                        cursorPrev
-                    } else {
-                        listOfNotNull(
-                            cachedPrev2.takeIf { it.isNotEmpty() },
-                            cachedPrev1.takeIf { it.isNotEmpty() }
-                        )
-                    }
-                    for (lang in targetLangs) {
-                        if (size >= 3) break
-                        val nextWords = deps.predictionEngine.predictNextWords(
-                            previousWords = prevWords,
-                            language = lang,
-                            maxResults = 3
-                        )
-                        nextWords.forEach { cand ->
-                            val langOk = if (lang == LanguageId.HINDI) {
-                                cand.text.any { it in '\u0900'..'\u097F' }
-                            } else {
-                                true
-                            }
-                            if (langOk && size < 3 && none { it.text == cand.text }) {
-                                add(
-                                    SuggestionChip(
-                                        text = cand.text,
-                                        sourceComposing = "",
-                                        isNextWordPrediction = true,
-                                        isPrimary = size == 0
+                    if (cursorPrev.isNotEmpty()) {
+                        for (lang in targetLangs) {
+                            if (size >= 3) break
+                            val nextWords = deps.predictionEngine.predictNextWords(
+                                previousWords = cursorPrev,
+                                language = lang,
+                                maxResults = 3
+                            )
+                            nextWords.forEach { cand ->
+                                val langOk = if (lang == LanguageId.HINDI) {
+                                    cand.text.any { it in '\u0900'..'\u097F' }
+                                } else {
+                                    true
+                                }
+                                if (langOk && size < 3 && none { it.text == cand.text }) {
+                                    add(
+                                        SuggestionChip(
+                                            text = cand.text,
+                                            sourceComposing = "",
+                                            isNextWordPrediction = true,
+                                            isPrimary = size == 0
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                     }

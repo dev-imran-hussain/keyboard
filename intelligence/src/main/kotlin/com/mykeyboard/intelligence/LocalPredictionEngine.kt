@@ -191,16 +191,34 @@ class LocalPredictionEngine : PredictionEngine {
         }
 
         val targetPrefix = if (language == LanguageId.HINDI) trimmed else lower
+        var firstLongExtra: String? = null
         for (i in bucket.indices) {
             if (i % 64 == 0) currentCoroutineContext().ensureActive()
             val candidate = bucket[i]
             if (candidate.startsWith(targetPrefix)) {
                 val formatted = formatMatch(candidate)
-                if (seen.add(formatted)) {
-                    matches.add(SuggestionCandidate(text = formatted, score = 95f - matches.size * 5f))
-                    if (matches.size >= maxResults) break
+                if (matches.size < maxResults) {
+                    if (seen.add(formatted)) {
+                        matches.add(SuggestionCandidate(text = formatted, score = 95f - matches.size * 5f))
+                    }
+                } else if (
+                    targetPrefix.length >= 2 &&
+                    firstLongExtra == null &&
+                    candidate.length >= 7 &&
+                    matches.none { it.text.length >= 7 } &&
+                    !seen.contains(formatted)
+                ) {
+                    firstLongExtra = formatted
+                    break
+                } else if (targetPrefix.length < 2 || matches.any { it.text.length >= 7 }) {
+                    break
                 }
             }
+        }
+        // Surface at least one long word alongside short completions when prefix >= 2
+        if (firstLongExtra != null && matches.size >= 3) {
+            val lastIdx = matches.lastIndex
+            matches[lastIdx] = SuggestionCandidate(text = firstLongExtra, score = matches[lastIdx].score - 1f)
         }
         return matches
     }

@@ -355,7 +355,8 @@ fun AppearanceScreen(
                     overrideTypeface = resolvedTypeface,
                     backgroundBitmap = activeThemePhotoBitmap,
                     keyGapScale = settings.typing.keyGapScale,
-                    height = if (settings.typing.showNumberRow) 128.dp else 108.dp
+                    toolbarPrefs = settings.toolbar,
+                    typingPrefs = settings.typing
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1466,7 +1467,8 @@ fun AppearanceScreen(
                         overrideTypeface = previewTypeface,
                         backgroundBitmap = if (selectedPhotoUri != null) draftPhotoBitmap else null,
                         keyGapScale = settings.typing.keyGapScale,
-                        height = 112.dp
+                        toolbarPrefs = settings.toolbar,
+                        typingPrefs = settings.typing
                     )
                     if (selectedPhotoUri != null) {
                         OutlinedButton(

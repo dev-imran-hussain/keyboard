@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.Search
 import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -171,6 +173,8 @@ private fun ClipboardManagerSection(
     var entries by remember { mutableStateOf<List<ClipboardItem>>(emptyList()) }
     var hasMore by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var confirmDeleteSelected by remember { mutableStateOf(false) }
     var confirmClearAll by remember { mutableStateOf(false) }
 
     LaunchedEffect(searchQuery, pageLimit, changeToken) {
@@ -178,6 +182,8 @@ private fun ClipboardManagerSection(
         val loaded = clipboardRepository.loadPage(searchQuery, pageLimit + 1, offset = 0)
         hasMore = loaded.size > pageLimit
         entries = if (hasMore) loaded.take(pageLimit) else loaded
+        val validIds = entries.map { it.id }.toSet()
+        selectedIds = selectedIds.intersect(validIds)
         isLoading = false
     }
 
@@ -299,21 +305,91 @@ private fun ClipboardManagerSection(
                     )
                 }
                 else -> {
-                    entries.forEach { item ->
+                    if (entries.isNotEmpty()) {
+                        val allSelected = entries.isNotEmpty() && selectedIds.size == entries.size
                         ExpressiveSectionCard(
-                            containerColor = if (item.isPinned) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            cornerRadius = 18.dp,
-                            contentPadding = 14.dp
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
+                            cornerRadius = 16.dp,
+                            contentPadding = 10.dp
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Checkbox(
+                                        checked = allSelected,
+                                        onCheckedChange = { checked ->
+                                            selectedIds = if (checked) entries.map { it.id }.toSet() else emptySet()
+                                        }
+                                    )
+                                    Text(
+                                        text = if (selectedIds.isEmpty()) {
+                                            "Select clips (${entries.size})"
+                                        } else {
+                                            "${selectedIds.size} selected"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                                if (selectedIds.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { selectedIds = emptySet() },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Clear", maxLines = 1)
+                                    }
+                                    Button(
+                                        onClick = { confirmDeleteSelected = true },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.error,
+                                            contentColor = MaterialTheme.colorScheme.onError
+                                        ),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Delete (${selectedIds.size})", maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    entries.forEach { item ->
+                        val isSelected = item.id in selectedIds
+                        ExpressiveSectionCard(
+                            containerColor = when {
+                                isSelected -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                                item.isPinned -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            cornerRadius = 18.dp,
+                            contentPadding = 12.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { checked ->
+                                        selectedIds = if (checked) {
+                                            selectedIds + item.id
+                                        } else {
+                                            selectedIds - item.id
+                                        }
+                                    }
+                                )
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -370,7 +446,7 @@ private fun ClipboardManagerSection(
                                     onClick = {
                                         scope.launch { clipboardRepository.deleteEntry(item.id) }
                                     },
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(Icons.Rounded.Delete, contentDescription = "Delete clip")
                                 }
@@ -394,19 +470,59 @@ private fun ClipboardManagerSection(
         }
     )
 
+    if (confirmDeleteSelected) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSelected = false },
+            title = { Text("Delete $count Selected Clip${if (count == 1) "" else "s"}?") },
+            text = {
+                Text("Warning: This will permanently delete the $count selected clipboard entr${if (count == 1) "y" else "ies"}, including any pinned clips in your selection.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val toDelete = selectedIds.toList()
+                        scope.launch {
+                            toDelete.forEach { id -> clipboardRepository.deleteEntry(id) }
+                            selectedIds = emptySet()
+                            confirmDeleteSelected = false
+                            onShowMessage("Deleted $count selected clip${if (count == 1) "" else "s"}")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteSelected = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (confirmClearAll) {
         AlertDialog(
             onDismissRequest = { confirmClearAll = false },
-            title = { Text("Clear Entire Clipboard?") },
-            text = { Text("This permanently removes both pinned and unpinned clipboard entries.") },
+            title = { Text("Warning: Delete All Clipboard History?") },
+            text = {
+                Text("This action cannot be undone. Every saved clip, including all pinned clips, will be permanently deleted.")
+            },
             confirmButton = {
-                Button(onClick = {
-                    scope.launch {
-                        clipboardRepository.clearAll()
-                        confirmClearAll = false
-                        onShowMessage("Cleared all clipboard history")
-                    }
-                }) { Text("Clear All") }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            clipboardRepository.clearAll()
+                            selectedIds = emptySet()
+                            confirmClearAll = false
+                            onShowMessage("Cleared all clipboard history")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) { Text("Delete All") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
@@ -1040,6 +1156,7 @@ private fun LocalGifManagerSection(
     val gifs by localGifRepository.gifs.collectAsState()
     val scope = rememberCoroutineScope()
     var isImporting by remember { mutableStateOf(false) }
+    var confirmClearAllGifs by remember { mutableStateOf(false) }
 
     val gifPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -1072,22 +1189,42 @@ private fun LocalGifManagerSection(
                 title = "Offline Local GIF Vault",
                 subtitle = "No online GIF API is queried. Select one or multiple local .gif files (max 8 MB each) to play and send offline."
             )
-            Button(
-                onClick = { gifPicker.launch(arrayOf("image/gif")) },
-                enabled = !isImporting,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                shape = RoundedCornerShape(14.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (isImporting) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                } else {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = { gifPicker.launch(arrayOf("image/gif")) },
+                    enabled = !isImporting,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    if (isImporting) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text("Import Multiple GIFs", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text("Import Multiple GIFs")
+                if (gifs.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { confirmClearAllGifs = true },
+                        enabled = !isImporting,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Clear All", maxLines = 1)
+                    }
+                }
             }
         }
 
@@ -1163,5 +1300,34 @@ private fun LocalGifManagerSection(
                 }
             }
         }
+    }
+
+    if (confirmClearAllGifs) {
+        val total = gifs.size
+        AlertDialog(
+            onDismissRequest = { confirmClearAllGifs = false },
+            title = { Text("Warning: Clear All GIFs?") },
+            text = {
+                Text("This permanently deletes all $total imported GIF file${if (total == 1) "" else "s"} from your local Mykeyboard vault.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            localGifRepository.clearAll()
+                            confirmClearAllGifs = false
+                            onShowMessage("Cleared all local GIFs")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) { Text("Clear All") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAllGifs = false }) { Text("Cancel") }
+            }
+        )
     }
 }

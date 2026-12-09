@@ -184,4 +184,21 @@ class LocalIntelligenceTest {
         val rSuccess = rewriteRes as AiResult.Success
         assertTrue(rSuccess.value.corrected.contains("You please send message because I'm late."))
     }
+
+    @Test
+    fun `advanced short and long word completions and spell corrections work offline`() = runTest {
+        // Long word multi-edit spell corrections
+        val env = spellChecker.getCorrections("enviornment", LanguageId.ENGLISH)
+        assertTrue("Expected environment, got $env", env.contains("environment"))
+
+        val cong = spellChecker.getCorrections("congradulatons", LanguageId.ENGLISH)
+        assertTrue("Expected congratulations, got $cong", cong.contains("congratulations"))
+
+        val rest = spellChecker.getCorrections("restaraunt", LanguageId.ENGLISH)
+        assertTrue("Expected restaurant, got $rest", rest.contains("restaurant"))
+
+        // Prefix completion surfaces both high-frequency short and long words
+        val comCompletions = predictionEngine.getCompletions("com", LanguageId.ENGLISH, maxResults = 3)
+        assertTrue("Expected long completion in ${comCompletions.map { it.text }}", comCompletions.any { it.text.length >= 7 })
+    }
 }
