@@ -12,8 +12,38 @@ import kotlin.math.hypot
  */
 class LocalPredictionEngine : PredictionEngine {
 
+    private data class GlideVocabEntry(
+        val word: String,
+        val letters: String,
+        val rank: Int
+    )
+
     private val learnedWordFreq = ConcurrentHashMap<LanguageId, ConcurrentHashMap<String, Int>>()
     private val learnedBigrams = ConcurrentHashMap<LanguageId, ConcurrentHashMap<String, ConcurrentHashMap<String, Int>>>()
+
+    private val englishGlideVocab: List<GlideVocabEntry> by lazy {
+        PredictionLexicons.englishWords.mapIndexedNotNull { rank, word ->
+            val letters = normalizeAsciiLetters(word)
+            if (letters.length >= 2) GlideVocabEntry(word, letters, rank) else null
+        }
+    }
+    private val hinglishGlideVocab: List<GlideVocabEntry> by lazy {
+        (PredictionLexicons.hinglishWords + PredictionLexicons.englishWords)
+            .distinct()
+            .mapIndexedNotNull { rank, word ->
+                val letters = normalizeAsciiLetters(word)
+                if (letters.length >= 2) GlideVocabEntry(word, letters, rank) else null
+            }
+    }
+
+    private fun normalizeAsciiLetters(word: String): String {
+        val sb = StringBuilder(word.length)
+        for (i in word.indices) {
+            val c = word[i].lowercaseChar()
+            if (c in 'a'..'z') sb.append(c)
+        }
+        return sb.toString()
+    }
 
     private val englishBuckets: Map<Char, List<String>> by lazy {
         (PredictionLexicons.englishWords + PredictionLexicons.hinglishWords)
@@ -196,38 +226,31 @@ class LocalPredictionEngine : PredictionEngine {
         val firstSwiped = cleanSwiped.firstOrNull()
         val lastSwiped = cleanSwiped.lastOrNull()
 
-        val vocab: List<String> = when (language) {
-            LanguageId.ENGLISH -> PredictionLexicons.englishWords
-            LanguageId.HINGLISH -> (PredictionLexicons.hinglishWords + PredictionLexicons.englishWords).distinct()
+        val baseEntries: List<GlideVocabEntry> = when (language) {
+            LanguageId.ENGLISH -> englishGlideVocab
+            LanguageId.HINGLISH -> hinglishGlideVocab
             LanguageId.HINDI -> emptyList()
         }
         val learned = learnedWordFreq[language]
-        val candidates = if (learned.isNullOrEmpty()) {
-            vocab
-        } else {
-            (learned.entries.sortedByDescending { it.value }.map { it.key } + vocab).distinct()
-        }
 
         data class ScoredWord(val word: String, val cost: Float)
         val scored = ArrayList<ScoredWord>(24)
+        val seenLearned = if (learned.isNullOrEmpty()) null else HashSet<String>(learned.size * 2)
 
-        for (rank in candidates.indices) {
-            val word = candidates[rank]
-            val letters = word.lowercase().filter { it in 'a'..'z' }
-            if (letters.length < 2) continue
-
-            val firstCenter = keyCenters[letters.first()] ?: continue
-            val lastCenter = keyCenters[letters.last()] ?: continue
+        fun scoreEntry(word: String, letters: String, rank: Int) {
+            val firstCenter = keyCenters[letters[0]] ?: return
+            val lastCenter = keyCenters[letters[letters.lastIndex]] ?: return
             val startDist = hypot(startPt.first - firstCenter.first, startPt.second - firstCenter.second) / unitPx
             val endDist = hypot(endPt.first - lastCenter.first, endPt.second - lastCenter.second) / unitPx
-            if (startDist > 1.75f || endDist > 1.75f) continue
+            if (startDist > 1.75f || endDist > 1.75f) return
 
             // Monotonic character-to-path alignment
             var pIdx = 0
             var sumDist = 0f
             var prevChar = '\u0000'
             var alignedOk = true
-            for (c in letters) {
+            for (i in letters.indices) {
+                val c = letters[i]
                 val center = keyCenters[c]
                 if (center == null) {
                     alignedOk = false
@@ -260,24 +283,22 @@ class LocalPredictionEngine : PredictionEngine {
                 sumDist += rawD
                 pIdx = bestJ
             }
-            if (!alignedOk) continue
+            if (!alignedOk) return
 
             val avgSpatial = sumDist / letters.length
-            if (avgSpatial > 1.35f) continue
+            if (avgSpatial > 1.35f) return
 
             // Ensure interior trajectory waypoints aren't wildly outside the candidate's letters
             var waypointPenalty = 0f
             if (sampledPath.size >= 4) {
-                val sampleIndices = intArrayOf(
-                    sampledPath.size / 4,
-                    sampledPath.size / 2,
-                    (sampledPath.size * 3) / 4
-                )
-                for (idx in sampleIndices) {
-                    val pt = sampledPath[idx]
+                val q1 = sampledPath.size / 4
+                val q2 = sampledPath.size / 2
+                val q3 = (sampledPath.size * 3) / 4
+                for (pass in 0..2) {
+                    val pt = sampledPath[when (pass) { 0 -> q1; 1 -> q2; else -> q3 }]
                     var minLetterDist = Float.MAX_VALUE
-                    for (c in letters) {
-                        val kc = keyCenters[c] ?: continue
+                    for (i in letters.indices) {
+                        val kc = keyCenters[letters[i]] ?: continue
                         val d = hypot(pt.first - kc.first, pt.second - kc.second) / unitPx
                         if (d < minLetterDist) minLetterDist = d
                     }
@@ -288,8 +309,8 @@ class LocalPredictionEngine : PredictionEngine {
             }
 
             val anchorBonus =
-                (if (firstSwiped != null && letters.first() == firstSwiped) 0.28f else 0f) +
-                    (if (lastSwiped != null && letters.last() == lastSwiped) 0.28f else 0f)
+                (if (firstSwiped != null && letters[0] == firstSwiped) 0.28f else 0f) +
+                    (if (lastSwiped != null && letters[letters.lastIndex] == lastSwiped) 0.28f else 0f)
             val subseqBonus = if (cleanSwiped.isNotEmpty() && isCharSubsequence(letters, cleanSwiped)) 0.24f else 0f
             val learnedCount = learned?.get(word) ?: 0
             val freqBonus = (0.36f / (1f + rank * 0.025f)) + (learnedCount * 0.05f).coerceAtMost(0.30f)
@@ -303,6 +324,21 @@ class LocalPredictionEngine : PredictionEngine {
                 freqBonus
 
             scored.add(ScoredWord(word, totalCost))
+        }
+
+        if (!learned.isNullOrEmpty() && seenLearned != null) {
+            learned.entries.sortedByDescending { it.value }.forEachIndexed { idx, (word, _) ->
+                val letters = normalizeAsciiLetters(word)
+                if (letters.length >= 2 && seenLearned.add(word)) {
+                    scoreEntry(word, letters, idx)
+                }
+            }
+        }
+        for (i in baseEntries.indices) {
+            val entry = baseEntries[i]
+            if (seenLearned == null || seenLearned.add(entry.word)) {
+                scoreEntry(entry.word, entry.letters, entry.rank + (seenLearned?.size ?: 0))
+            }
         }
 
         if (scored.isEmpty()) return emptyList()

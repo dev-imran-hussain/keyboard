@@ -158,7 +158,8 @@ class SettingsActivity : ComponentActivity() {
                         routeSeq = latestRoute.seq,
                         initialDestination = resolved.destination,
                         initialAppearanceSection = resolved.appearanceSection,
-                        initialSettingsCategory = resolved.settingsCategory
+                        initialSettingsCategory = resolved.settingsCategory,
+                        onFirstFrameComposed = { runCatching { reportFullyDrawn() } }
                     )
                 }
             }
@@ -253,11 +254,16 @@ private fun MykeyboardCompanionApp(
     routeSeq: Long,
     initialDestination: AppDestination,
     initialAppearanceSection: AppearanceSection,
-    initialSettingsCategory: SettingsCategory?
+    initialSettingsCategory: SettingsCategory?,
+    onFirstFrameComposed: () -> Unit = {}
 ) {
     var activeDestination by remember { mutableStateOf(initialDestination) }
     var appearanceSection by remember { mutableStateOf(initialAppearanceSection) }
     var settingsCategory by remember { mutableStateOf(initialSettingsCategory) }
+
+    LaunchedEffect(Unit) {
+        onFirstFrameComposed()
+    }
 
     LaunchedEffect(routeSeq) {
         if (routeSeq > 1L) {

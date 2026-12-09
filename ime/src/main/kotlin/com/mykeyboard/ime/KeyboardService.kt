@@ -622,8 +622,9 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             keyboardView?.releaseRenderCaches()
+            toolbarView?.releaseCaches()
         }
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             releaseCachedBitmap()
             serviceScope?.launch {
                 deps.modelManager?.unloadAllHeavyModels()
@@ -2015,7 +2016,28 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         if (cachedBitmapPath == absolutePath && existing != null && !existing.isRecycled) {
             return existing
         }
-        val decoded = runCatching { BitmapFactory.decodeFile(absolutePath) }.getOrNull()
+        val decoded = runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(absolutePath, boundsOpts)
+            val dm = resources.displayMetrics
+            val reqW = dm.widthPixels.coerceIn(480, 1440)
+            val reqH = (dm.density * 380f).toInt().coerceIn(360, 1080)
+            var sampleSize = 1
+            val outW = boundsOpts.outWidth
+            val outH = boundsOpts.outHeight
+            if (outW > reqW || outH > reqH) {
+                val halfW = outW / 2
+                val halfH = outH / 2
+                while ((halfW / sampleSize) >= reqW && (halfH / sampleSize) >= reqH) {
+                    sampleSize *= 2
+                }
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(absolutePath, decodeOpts)
+        }.getOrNull()
         releaseCachedBitmap()
         if (decoded != null) {
             cachedBitmapPath = absolutePath

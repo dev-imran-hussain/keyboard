@@ -52,6 +52,8 @@ class KeyboardView(
     private var themeTokens: KeyboardThemeTokens = KeyboardThemeTokens.DefaultDark
     private var rgbAllowed: Boolean = true
     private var positionedRows: List<List<PositionedKey>> = emptyList()
+    private var cachedLetterKeyCenters: Map<Char, Pair<Float, Float>> = emptyMap()
+    private var cachedAvgKeyWidthPx: Float = 42f * density
     private var pressedKeyIds: Set<String> = emptySet()
 
     private var lastLayoutWidth = 0
@@ -259,24 +261,17 @@ class KeyboardView(
         }
     }
 
-    fun getLetterKeyCenters(): Map<Char, Pair<Float, Float>> {
-        if (positionedRows.isEmpty()) return emptyMap()
-        val centers = HashMap<Char, Pair<Float, Float>>(32)
-        for (row in positionedRows) {
-            for (pk in row) {
-                val label = pk.spec.primaryLabel
-                if (pk.spec.type == com.mykeyboard.core.model.KeyType.CHARACTER &&
-                    label.length == 1 &&
-                    label[0].isLetter()
-                ) {
-                    centers[label[0].lowercaseChar()] = pk.rect.centerX() to pk.rect.centerY()
-                }
-            }
-        }
-        return centers
-    }
+    fun getLetterKeyCenters(): Map<Char, Pair<Float, Float>> = cachedLetterKeyCenters
 
-    fun getAverageKeyWidthPx(): Float {
+    fun getAverageKeyWidthPx(): Float = cachedAvgKeyWidthPx
+
+    private fun refreshCachedLetterMetrics() {
+        if (positionedRows.isEmpty()) {
+            cachedLetterKeyCenters = emptyMap()
+            cachedAvgKeyWidthPx = 42f * density
+            return
+        }
+        val centers = HashMap<Char, Pair<Float, Float>>(32)
         var total = 0f
         var count = 0
         for (row in positionedRows) {
@@ -284,10 +279,15 @@ class KeyboardView(
                 if (pk.spec.type == com.mykeyboard.core.model.KeyType.CHARACTER) {
                     total += pk.rect.width()
                     count++
+                    val label = pk.spec.primaryLabel
+                    if (label.length == 1 && label[0].isLetter()) {
+                        centers[label[0].lowercaseChar()] = pk.rect.centerX() to pk.rect.centerY()
+                    }
                 }
             }
         }
-        return if (count > 0) total / count else 42f * density
+        cachedLetterKeyCenters = centers
+        cachedAvgKeyWidthPx = if (count > 0) total / count else 42f * density
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -390,5 +390,6 @@ class KeyboardView(
             splitGapPx = advancedPrefs.splitGapDp * density
         )
         touchHandler.updateLayout(positionedRows)
+        refreshCachedLetterMetrics()
     }
 }

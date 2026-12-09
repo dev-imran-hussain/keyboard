@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
@@ -92,7 +93,14 @@ class ToolbarSuggestionView(
         strokeWidth = 1f * density
     }
     private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val waveShaderMatrix = Matrix()
+    private var waveBaseShader: LinearGradient? = null
+    private var lastWaveShaderKey: String = ""
     private val bgGradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bgGradientColors3 = IntArray(3)
+    private val bgGradientStopsTheme = floatArrayOf(0f, 0.52f, 1f)
+    private val bgGradientStopsFlat = floatArrayOf(0f, 0.48f, 1f)
+    private val bgGradientStopsCustom = floatArrayOf(0f, 0.50f, 1f)
     private var bgGradientShader: LinearGradient? = null
     private var lastGradientKey: String = ""
 
@@ -227,7 +235,18 @@ class ToolbarSuggestionView(
         numberTextPaint.typeface = Typeface.create(tf, Typeface.BOLD)
         bgGradientShader = null
         lastGradientKey = ""
+        waveBaseShader = null
+        lastWaveShaderKey = ""
         invalidate()
+    }
+
+    fun releaseCaches() {
+        bgGradientShader = null
+        lastGradientKey = ""
+        waveBaseShader = null
+        lastWaveShaderKey = ""
+        wavePaint.shader = null
+        bgGradientPaint.shader = null
     }
 
     fun updateToolbar(
@@ -400,40 +419,44 @@ class ToolbarSuggestionView(
                 hasCustomGradient -> {
                     val start = customStart ?: theme.backgroundColor
                     val end = customEnd ?: theme.backgroundSecondaryColor
-                    val mid = blendArgb(start, end, 0.50f)
+                    bgGradientColors3[0] = start
+                    bgGradientColors3[1] = blendArgb(start, end, 0.50f)
+                    bgGradientColors3[2] = end
                     LinearGradient(
                         0f,
                         0f,
                         width.toFloat(),
                         height.toFloat(),
-                        intArrayOf(start, mid, end),
-                        floatArrayOf(0f, 0.50f, 1f),
+                        bgGradientColors3,
+                        bgGradientStopsCustom,
                         Shader.TileMode.CLAMP
                     )
                 }
                 useThemeGradient -> {
-                    val mid = blendArgb(theme.backgroundColor, theme.backgroundSecondaryColor, 0.55f)
+                    bgGradientColors3[0] = theme.backgroundColor
+                    bgGradientColors3[1] = blendArgb(theme.backgroundColor, theme.backgroundSecondaryColor, 0.55f)
+                    bgGradientColors3[2] = theme.backgroundSecondaryColor
                     LinearGradient(
                         0f,
                         0f,
                         width.toFloat(),
                         height.toFloat(),
-                        intArrayOf(theme.backgroundColor, mid, theme.backgroundSecondaryColor),
-                        floatArrayOf(0f, 0.52f, 1f),
+                        bgGradientColors3,
+                        bgGradientStopsTheme,
                         Shader.TileMode.CLAMP
                     )
                 }
                 else -> {
-                    val left = blendArgb(theme.backgroundColor, theme.accentColor, 0.14f)
-                    val center = blendArgb(theme.backgroundColor, theme.functionalKeyBackgroundColor, 0.45f)
-                    val right = blendArgb(theme.backgroundColor, theme.accentColor, 0.24f)
+                    bgGradientColors3[0] = blendArgb(theme.backgroundColor, theme.accentColor, 0.14f)
+                    bgGradientColors3[1] = blendArgb(theme.backgroundColor, theme.functionalKeyBackgroundColor, 0.45f)
+                    bgGradientColors3[2] = blendArgb(theme.backgroundColor, theme.accentColor, 0.24f)
                     LinearGradient(
                         0f,
                         0f,
                         width.toFloat(),
                         height.toFloat(),
-                        intArrayOf(left, center, right),
-                        floatArrayOf(0f, 0.48f, 1f),
+                        bgGradientColors3,
+                        bgGradientStopsFlat,
                         Shader.TileMode.CLAMP
                     )
                 }
@@ -457,24 +480,36 @@ class ToolbarSuggestionView(
         val p = waveProgress.coerceIn(0f, 1f)
         val halfSpan = (width.toFloat() * 0.92f) * (0.12f + 0.88f * p)
         val leftX = waveOriginX - halfSpan
-        val rightX = waveOriginX + halfSpan
+        val span = (halfSpan * 2f).coerceAtLeast(1f)
         val alpha = ((1f - p) * 200).toInt().coerceIn(0, 210)
-        val cCenter = (theme.accentColor and 0x00FFFFFF) or (alpha shl 24)
-        val secondaryTint = if (theme.type == ThemeType.GRADIENT) {
-            blendArgb(theme.accentColor, theme.backgroundSecondaryColor, 0.40f)
-        } else {
-            blendArgb(theme.accentColor, theme.keyTextColor, 0.25f)
+        val waveKey = "${theme.accentColor}_${theme.backgroundSecondaryColor}_${theme.keyTextColor}_${theme.type}"
+        var baseShader = waveBaseShader
+        if (baseShader == null || lastWaveShaderKey != waveKey) {
+            lastWaveShaderKey = waveKey
+            val cCenterOpaque = (theme.accentColor and 0x00FFFFFF) or (0xFF shl 24)
+            val secondaryTint = if (theme.type == ThemeType.GRADIENT) {
+                blendArgb(theme.accentColor, theme.backgroundSecondaryColor, 0.40f)
+            } else {
+                blendArgb(theme.accentColor, theme.keyTextColor, 0.25f)
+            }
+            val cEdgeOpaque = (secondaryTint and 0x00FFFFFF) or (0x99 shl 24)
+            baseShader = LinearGradient(
+                0f,
+                0f,
+                1f,
+                0f,
+                intArrayOf(Color.TRANSPARENT, cEdgeOpaque, cCenterOpaque, cEdgeOpaque, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.24f, 0.50f, 0.76f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            waveBaseShader = baseShader
+            wavePaint.shader = baseShader
         }
-        val cEdge = (secondaryTint and 0x00FFFFFF) or ((alpha * 3 / 5) shl 24)
-        wavePaint.shader = LinearGradient(
-            leftX,
-            0f,
-            rightX,
-            0f,
-            intArrayOf(Color.TRANSPARENT, cEdge, cCenter, cEdge, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.24f, 0.50f, 0.76f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        waveShaderMatrix.reset()
+        waveShaderMatrix.setScale(span, 1f)
+        waveShaderMatrix.postTranslate(leftX, 0f)
+        baseShader.setLocalMatrix(waveShaderMatrix)
+        wavePaint.alpha = alpha
         canvas.save()
         canvas.clipRect(0f, 0f, width.toFloat(), row1HeightPx)
         canvas.drawRect(0f, 0f, width.toFloat(), row1HeightPx, wavePaint)

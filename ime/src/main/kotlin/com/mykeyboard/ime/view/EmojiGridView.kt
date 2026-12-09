@@ -80,8 +80,7 @@ class EmojiGridView(
     private data class CellData(
         val displayGlyph: String,
         val entry: EmojiEntry?,
-        val hasVariations: Boolean,
-        val popupItems: List<String>
+        val hasVariations: Boolean
     )
 
     private val density = resources.displayMetrics.density
@@ -304,8 +303,7 @@ class EmojiGridView(
                 CellData(
                     displayGlyph = glyph,
                     entry = entry,
-                    hasVariations = entry?.hasAnyVariations == true,
-                    popupItems = entry?.allPopupVariations().orEmpty()
+                    hasVariations = entry?.hasAnyVariations == true
                 )
             }
             curY = appendEmojiRows(section, cells, curY)
@@ -321,8 +319,7 @@ class EmojiGridView(
                 CellData(
                     displayGlyph = glyph,
                     entry = entry,
-                    hasVariations = entry?.hasAnyVariations == true,
-                    popupItems = entry?.allPopupVariations().orEmpty()
+                    hasVariations = entry?.hasAnyVariations == true
                 )
             }
             curY = appendEmojiRows(section, cells, curY)
@@ -349,8 +346,7 @@ class EmojiGridView(
         return CellData(
             displayGlyph = display,
             entry = entry,
-            hasVariations = entry.hasAnyVariations,
-            popupItems = if (entry.hasAnyVariations) entry.allPopupVariations() else emptyList()
+            hasVariations = entry.hasAnyVariations
         )
     }
 
@@ -631,7 +627,9 @@ class EmojiGridView(
     private fun scheduleLongPress() {
         cancelPendingLongPress()
         val cell = currentPressedCell() ?: return
-        if (cell.popupItems.isEmpty()) return
+        if (!cell.hasVariations) return
+        val popupItems = cell.entry?.allPopupVariations().orEmpty()
+        if (popupItems.isEmpty()) return
         val row = rows.getOrNull(pressedRowIdx) as? VirtualRow.EmojiRow ?: return
         val col = pressedColIdx
 
@@ -640,10 +638,10 @@ class EmojiGridView(
             val left = gridPaddingH + col * cellWidth
             val top = row.topPx - scrollOffsetY
             val anchorRect = RectF(left, top, left + cellWidth, top + row.heightPx)
-            val initialIdx = cell.popupItems.indexOf(cell.displayGlyph).coerceAtLeast(0)
+            val initialIdx = popupItems.indexOf(cell.displayGlyph).coerceAtLeast(0)
             isSelectingVariation = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            variationPopup.show(this, anchorRect, cell.popupItems, initialIdx)
+            variationPopup.show(this, anchorRect, popupItems, initialIdx)
         }
         longPressRunnable = task
         postDelayed(task, longPressTimeoutMs)
