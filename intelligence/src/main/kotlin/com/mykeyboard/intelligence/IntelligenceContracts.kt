@@ -162,6 +162,11 @@ interface TranslationEngine {
 interface VoiceRecognitionEngine {
     suspend fun isOfflineVoiceAvailable(language: LanguageId): Boolean
     fun startListening(language: LanguageId): Flow<VoiceState>
+    fun startListening(
+        language: LanguageId,
+        voiceLocaleTag: String?,
+        convertToHinglish: Boolean
+    ): Flow<VoiceState> = startListening(language)
     fun stopListening()
 }
 

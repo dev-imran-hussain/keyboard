@@ -28,6 +28,7 @@ import com.mykeyboard.core.model.SuggestionLanguageMode
 import com.mykeyboard.core.model.ToolbarPreferences
 import com.mykeyboard.core.model.ToolbarTool
 import com.mykeyboard.core.model.TypingPreferences
+import com.mykeyboard.core.model.VoiceLanguageCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -200,6 +201,8 @@ class DataStoreSettingsRepository(
                     prefs[KEY_TRANSLATE_TGT] = updated.ai.translationTargetCode
                     prefs[KEY_SUGGESTION_LANG_MODE] = updated.ai.suggestionLanguageMode.id
                     prefs[KEY_CUSTOM_SUGGESTION_LANGS] = updated.ai.customSuggestionLanguages.joinToString(",") { it.bcp47 }
+                    prefs[KEY_VOICE_LANG_CODE] = updated.ai.voiceLanguageCode
+                    prefs[KEY_ADDED_VOICE_LANGS] = updated.ai.addedVoiceLanguages.joinToString("\n")
                     prefs[KEY_FORM_FACTOR] = updated.advanced.formFactor.name
                     prefs[KEY_ONE_HAND_WIDTH] = updated.advanced.oneHandedWidthFraction
                     prefs[KEY_SPLIT_GAP] = updated.advanced.splitGapDp
@@ -321,7 +324,15 @@ class DataStoreSettingsRepository(
                 ?.mapNotNull { code -> LanguageId.entries.firstOrNull { it.bcp47 == code } }
                 ?.distinct()
                 ?.ifEmpty { listOf(LanguageId.ENGLISH, LanguageId.HINGLISH) }
-                ?: listOf(LanguageId.ENGLISH, LanguageId.HINGLISH)
+                ?: listOf(LanguageId.ENGLISH, LanguageId.HINGLISH),
+            voiceLanguageCode = this[KEY_VOICE_LANG_CODE]?.ifBlank { VoiceLanguageCatalog.CODE_AUTO }
+                ?: VoiceLanguageCatalog.CODE_AUTO,
+            addedVoiceLanguages = this[KEY_ADDED_VOICE_LANGS]
+                ?.split("\n")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.distinct()
+                ?: emptyList()
         )
 
         val advanced = AdvancedModePreferences(
@@ -417,6 +428,8 @@ class DataStoreSettingsRepository(
         val KEY_TRANSLATE_TGT = stringPreferencesKey("ai_translate_tgt")
         val KEY_SUGGESTION_LANG_MODE = stringPreferencesKey("ai_suggestion_lang_mode")
         val KEY_CUSTOM_SUGGESTION_LANGS = stringPreferencesKey("ai_custom_suggestion_langs")
+        val KEY_VOICE_LANG_CODE = stringPreferencesKey("ai_voice_language_code")
+        val KEY_ADDED_VOICE_LANGS = stringPreferencesKey("ai_added_voice_languages")
         val KEY_FORM_FACTOR = stringPreferencesKey("adv_form_factor")
         val KEY_ONE_HAND_WIDTH = floatPreferencesKey("adv_one_hand_width")
         val KEY_SPLIT_GAP = floatPreferencesKey("adv_split_gap_dp")
@@ -459,7 +472,9 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
         ai = raw.ai.copy(
             customSuggestionLanguages = raw.ai.customSuggestionLanguages.distinct().ifEmpty {
                 listOf(LanguageId.ENGLISH)
-            }
+            },
+            voiceLanguageCode = raw.ai.voiceLanguageCode.ifBlank { VoiceLanguageCatalog.CODE_AUTO },
+            addedVoiceLanguages = raw.ai.addedVoiceLanguages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         ),
         appearance = raw.appearance.copy(
             activeThemeId = raw.appearance.activeThemeId.ifBlank { BuiltInThemes.Dark.id }

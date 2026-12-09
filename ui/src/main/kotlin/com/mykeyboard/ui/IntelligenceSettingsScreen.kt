@@ -25,8 +25,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import com.mykeyboard.ui.design.AppIcons
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +66,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mykeyboard.core.model.LanguageId
+import com.mykeyboard.core.model.VoiceLanguageCatalog
 import com.mykeyboard.core.model.ModelType
 import com.mykeyboard.core.model.SuggestionLanguageMode
 import com.mykeyboard.data.models.ModelRepository
@@ -354,9 +358,21 @@ private fun AiFeatureTogglesSection(
     }
 
     ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        var showAddMicLangDialog by remember { mutableStateOf(false) }
+        var customMicLangName by remember { mutableStateOf("") }
+        var customMicLangCode by remember { mutableStateOf("") }
+        val selectedVoice = VoiceLanguageCatalog.resolveSelection(
+            voiceLanguageCode = ai.voiceLanguageCode,
+            keyboardLanguage = settings.activeLanguage,
+            addedEntries = ai.addedVoiceLanguages
+        )
+        val addedPresets = remember(ai.addedVoiceLanguages) {
+            ai.addedVoiceLanguages.mapNotNull(VoiceLanguageCatalog::parseAddedEntry)
+        }
+
         SectionHeader(
-            title = "On-Device Voice Typing",
-            subtitle = "Listens only when you tap the Mic button; never activates in the background.",
+            title = "Voice Typing & Microphone Language",
+            subtitle = "Supports English, Hindi, Hinglish, and regional/global languages with offline-first speech recognition.",
             trailing = {
                 Icon(
                     imageVector = AppIcons.Mic,
@@ -367,12 +383,97 @@ private fun AiFeatureTogglesSection(
         )
         ExpressiveSwitchRow(
             title = "Enable Voice-to-Text",
-            subtitle = "Show and activate on-device speech recognition from the toolbar",
+            subtitle = "Show and activate speech recognition from the keyboard toolbar",
             checked = ai.voiceTypingEnabled,
             onCheckedChange = { enabled ->
                 settingsRepository.update { it.copy(ai = it.ai.copy(voiceTypingEnabled = enabled)) }
             }
         )
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Microphone Language (Selected: ${selectedVoice.label})",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Choose what language the microphone listens and types in—independent of or matching your keyboard.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VoiceLanguageCatalog.defaultOptions.forEach { option ->
+                    FilterChip(
+                        selected = ai.voiceLanguageCode.equals(option.code, ignoreCase = true),
+                        onClick = {
+                            settingsRepository.update {
+                                it.copy(ai = it.ai.copy(voiceLanguageCode = option.code))
+                            }
+                            onShowMessage("Mic language: ${option.label}")
+                        },
+                        label = { Text(option.label) }
+                    )
+                }
+                addedPresets.forEach { customOpt ->
+                    val isSelected = ai.voiceLanguageCode.equals(customOpt.code, ignoreCase = true)
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            settingsRepository.update {
+                                it.copy(ai = it.ai.copy(voiceLanguageCode = customOpt.code))
+                            }
+                            onShowMessage("Mic language: ${customOpt.label}")
+                        },
+                        label = { Text(customOpt.label) },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    settingsRepository.update { cur ->
+                                        val remaining = cur.ai.addedVoiceLanguages.filterNot { raw ->
+                                            VoiceLanguageCatalog.parseAddedEntry(raw)?.code.equals(customOpt.code, ignoreCase = true)
+                                        }
+                                        val nextSelected = if (cur.ai.voiceLanguageCode.equals(customOpt.code, ignoreCase = true)) {
+                                            VoiceLanguageCatalog.CODE_AUTO
+                                        } else {
+                                            cur.ai.voiceLanguageCode
+                                        }
+                                        cur.copy(
+                                            ai = cur.ai.copy(
+                                                addedVoiceLanguages = remaining,
+                                                voiceLanguageCode = nextSelected
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.size(18.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Remove ${customOpt.label}",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = { showAddMicLangDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Add Language for Microphone")
+            }
+        }
+
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -383,8 +484,8 @@ private fun AiFeatureTogglesSection(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val voiceStatus = when (offlineVoiceReady) {
-                    true -> "Device reports offline speech recognition is available."
-                    false -> "Device does not currently report an offline speech pack."
+                    true -> "On-device offline speech available, with automatic system fallback for Hindi, Hinglish & added languages."
+                    false -> "Uses Android's system speech recognizer for selected languages."
                     null -> "Checking device speech recognition capability..."
                 }
                 Text(
@@ -421,6 +522,98 @@ private fun AiFeatureTogglesSection(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Grant Microphone Permission")
             }
+        }
+
+        if (showAddMicLangDialog) {
+            AlertDialog(
+                onDismissRequest = { showAddMicLangDialog = false },
+                title = { Text("Add Microphone Language") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Tap any regional or world language to add and activate it for microphone dictation:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            VoiceLanguageCatalog.additionalPresets.forEach { preset ->
+                                val alreadyAdded = addedPresets.any { it.code.equals(preset.code, ignoreCase = true) }
+                                FilterChip(
+                                    selected = alreadyAdded,
+                                    onClick = {
+                                        val entry = VoiceLanguageCatalog.formatAddedEntry(preset.label, preset.code)
+                                        settingsRepository.update { cur ->
+                                            val updatedList = (cur.ai.addedVoiceLanguages + entry).distinct()
+                                            cur.copy(
+                                                ai = cur.ai.copy(
+                                                    addedVoiceLanguages = updatedList,
+                                                    voiceLanguageCode = preset.code
+                                                )
+                                            )
+                                        }
+                                        showAddMicLangDialog = false
+                                        onShowMessage("Microphone set to ${preset.label}")
+                                    },
+                                    label = { Text(preset.label) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Or enter a custom BCP-47 locale:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        OutlinedTextField(
+                            value = customMicLangName,
+                            onValueChange = { customMicLangName = it },
+                            label = { Text("Display Name (e.g. Rajasthani)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = customMicLangCode,
+                            onValueChange = { customMicLangCode = it },
+                            label = { Text("Locale Code (e.g. hi-IN, ar-SA, ko-KR)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = customMicLangCode.trim().isNotEmpty(),
+                        onClick = {
+                            val code = customMicLangCode.trim()
+                            val label = customMicLangName.trim().ifEmpty { code }
+                            val entry = VoiceLanguageCatalog.formatAddedEntry(label, code)
+                            settingsRepository.update { cur ->
+                                cur.copy(
+                                    ai = cur.ai.copy(
+                                        addedVoiceLanguages = (cur.ai.addedVoiceLanguages + entry).distinct(),
+                                        voiceLanguageCode = code
+                                    )
+                                )
+                            }
+                            customMicLangName = ""
+                            customMicLangCode = ""
+                            showAddMicLangDialog = false
+                            onShowMessage("Added microphone language: $label")
+                        }
+                    ) { Text("Add Custom") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddMicLangDialog = false }) { Text("Close") }
+                }
+            )
         }
     }
 }

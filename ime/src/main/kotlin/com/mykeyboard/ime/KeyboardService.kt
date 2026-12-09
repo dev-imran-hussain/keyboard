@@ -50,6 +50,7 @@ import com.mykeyboard.core.model.SuggestionLanguageMode
 import com.mykeyboard.core.model.ThemeConfig
 import com.mykeyboard.core.model.ThemeType
 import com.mykeyboard.core.model.ToolbarTool
+import com.mykeyboard.core.model.VoiceLanguageCatalog
 import com.mykeyboard.core.state.KeyboardStateMachine
 import com.mykeyboard.core.text.UnicodeFontStyler
 import com.mykeyboard.data.clipboard.RoomClipboardRepository
@@ -2464,6 +2465,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     private fun updateToolbarNow() {
         val state = stateMachine.state.value
         val settings = deps.settingsRepository.settings.value
+        val voiceLabel = VoiceLanguageCatalog.resolveSelection(
+            voiceLanguageCode = settings.ai.voiceLanguageCode,
+            keyboardLanguage = state.activeLanguage,
+            addedEntries = settings.ai.addedVoiceLanguages
+        ).label
         toolbarView?.updateToolbar(
             newLanguage = state.activeLanguage,
             newSuggestions = latestSuggestions,
@@ -2476,7 +2482,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             newToolbarPrefs = settings.toolbar,
             newAdvancedPrefs = settings.advanced,
             newRecentEmojis = recentEmojisCache,
-            newSnippets = deps.snippetRepository.snippets.value
+            newSnippets = deps.snippetRepository.snippets.value,
+            newVoiceLanguageLabel = voiceLabel
         )
     }
 
@@ -2583,8 +2590,17 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         updateToolbarNow()
         val scope = serviceScope ?: return
         val lang = stateMachine.state.value.activeLanguage
+        val voiceSelection = VoiceLanguageCatalog.resolveSelection(
+            voiceLanguageCode = settings.ai.voiceLanguageCode,
+            keyboardLanguage = lang,
+            addedEntries = settings.ai.addedVoiceLanguages
+        )
         voiceJob = scope.launch {
-            voiceEngine.startListening(lang).collectLatest { state ->
+            voiceEngine.startListening(
+                language = lang,
+                voiceLocaleTag = voiceSelection.code,
+                convertToHinglish = voiceSelection.romanizeDevanagariToHinglish
+            ).collectLatest { state ->
                 when (state) {
                     is VoiceState.Listening -> {
                         isVoiceListening = true

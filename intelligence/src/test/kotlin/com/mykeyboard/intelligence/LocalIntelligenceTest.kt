@@ -201,4 +201,14 @@ class LocalIntelligenceTest {
         val comCompletions = predictionEngine.getCompletions("com", LanguageId.ENGLISH, maxResults = 3)
         assertTrue("Expected long completion in ${comCompletions.map { it.text }}", comCompletions.any { it.text.length >= 7 })
     }
+
+    @Test
+    fun `devanagari to hinglish voice converter transliterates hindi while preserving english`() {
+        val converted = DevanagariToHinglishConverter.convert("नमस्ते भाई office में काम है")
+        assertEquals("namaste bhai office mein kaam hai", converted)
+
+        val oov = DevanagariToHinglishConverter.convert("नमस्कार प्रिया")
+        assertTrue(oov.startsWith("namaskar "))
+        assertFalse(oov.any { it in '\u0900'..'\u097F' })
+    }
 }

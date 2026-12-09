@@ -435,6 +435,88 @@ enum class SuggestionLanguageMode(val id: String, val label: String) {
     CUSTOM_COMBINATION("custom", "Custom Combination")
 }
 
+data class VoiceLanguagePreset(
+    val code: String,
+    val label: String,
+    val recognizerLocale: String,
+    val romanizeDevanagariToHinglish: Boolean = false
+)
+
+object VoiceLanguageCatalog {
+    const val CODE_AUTO = "auto"
+    const val CODE_HINGLISH = "hinglish"
+
+    val defaultOptions: List<VoiceLanguagePreset> = listOf(
+        VoiceLanguagePreset(CODE_AUTO, "Match Keyboard", "", false),
+        VoiceLanguagePreset("en-IN", "English (India)", "en-IN", false),
+        VoiceLanguagePreset("en-US", "English (US)", "en-US", false),
+        VoiceLanguagePreset("hi-IN", "Hindi (हिन्दी)", "hi-IN", false),
+        VoiceLanguagePreset(CODE_HINGLISH, "Hinglish", "hi-IN", true)
+    )
+
+    val additionalPresets: List<VoiceLanguagePreset> = listOf(
+        VoiceLanguagePreset("mr-IN", "Marathi (मराठी)", "mr-IN"),
+        VoiceLanguagePreset("ur-IN", "Urdu (اردو)", "ur-IN"),
+        VoiceLanguagePreset("bn-IN", "Bengali (বাংলা)", "bn-IN"),
+        VoiceLanguagePreset("ta-IN", "Tamil (தமிழ்)", "ta-IN"),
+        VoiceLanguagePreset("te-IN", "Telugu (తెలుగు)", "te-IN"),
+        VoiceLanguagePreset("gu-IN", "Gujarati (ગુજરાતી)", "gu-IN"),
+        VoiceLanguagePreset("pa-IN", "Punjabi (ਪੰਜਾਬੀ)", "pa-IN"),
+        VoiceLanguagePreset("kn-IN", "Kannada (ಕನ್ನಡ)", "kn-IN"),
+        VoiceLanguagePreset("ml-IN", "Malayalam (മലയാളം)", "ml-IN"),
+        VoiceLanguagePreset("or-IN", "Odia (ଓଡ଼ିଆ)", "or-IN"),
+        VoiceLanguagePreset("as-IN", "Assamese (অসমীয়া)", "as-IN"),
+        VoiceLanguagePreset("ne-NP", "Nepali (नेपाली)", "ne-NP"),
+        VoiceLanguagePreset("ar-SA", "Arabic (العربية)", "ar-SA"),
+        VoiceLanguagePreset("es-ES", "Spanish (Español)", "es-ES"),
+        VoiceLanguagePreset("fr-FR", "French (Français)", "fr-FR"),
+        VoiceLanguagePreset("de-DE", "German (Deutsch)", "de-DE"),
+        VoiceLanguagePreset("ja-JP", "Japanese (日本語)", "ja-JP"),
+        VoiceLanguagePreset("ko-KR", "Korean (한국어)", "ko-KR")
+    )
+
+    fun parseAddedEntry(raw: String): VoiceLanguagePreset? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val parts = trimmed.split("|", limit = 2)
+        return if (parts.size == 2) {
+            val label = parts[0].trim().ifEmpty { parts[1].trim() }
+            val code = parts[1].trim()
+            if (code.isEmpty()) null else VoiceLanguagePreset(code, label, code)
+        } else {
+            val preset = additionalPresets.firstOrNull { it.code.equals(trimmed, ignoreCase = true) }
+            preset ?: VoiceLanguagePreset(trimmed, trimmed, trimmed)
+        }
+    }
+
+    fun formatAddedEntry(label: String, code: String): String {
+        val cleanCode = code.trim()
+        val cleanLabel = label.trim().replace("|", " ").ifEmpty { cleanCode }
+        return "$cleanLabel|$cleanCode"
+    }
+
+    fun resolveSelection(
+        voiceLanguageCode: String,
+        keyboardLanguage: LanguageId,
+        addedEntries: List<String> = emptyList()
+    ): VoiceLanguagePreset {
+        val normalized = voiceLanguageCode.trim()
+        if (normalized.isEmpty() || normalized == CODE_AUTO) {
+            return when (keyboardLanguage) {
+                LanguageId.HINDI -> VoiceLanguagePreset("hi-IN", "Hindi (हिन्दी)", "hi-IN", false)
+                LanguageId.HINGLISH -> VoiceLanguagePreset(CODE_HINGLISH, "Hinglish", "hi-IN", true)
+                LanguageId.ENGLISH -> VoiceLanguagePreset("en-US", "English", "en-US", false)
+            }
+        }
+        defaultOptions.firstOrNull { it.code.equals(normalized, ignoreCase = true) }?.let { return it }
+        addedEntries.mapNotNull(::parseAddedEntry)
+            .firstOrNull { it.code.equals(normalized, ignoreCase = true) }
+            ?.let { return it }
+        additionalPresets.firstOrNull { it.code.equals(normalized, ignoreCase = true) }?.let { return it }
+        return VoiceLanguagePreset(normalized, normalized, normalized, false)
+    }
+}
+
 data class AiPreferences(
     val smartWordSuggestionsEnabled: Boolean = true,
     val nextWordPredictionEnabled: Boolean = true,
@@ -447,7 +529,9 @@ data class AiPreferences(
     val translationSourceCode: String = "en",
     val translationTargetCode: String = "hi",
     val suggestionLanguageMode: SuggestionLanguageMode = SuggestionLanguageMode.AUTO_KEYBOARD,
-    val customSuggestionLanguages: List<LanguageId> = listOf(LanguageId.ENGLISH, LanguageId.HINGLISH)
+    val customSuggestionLanguages: List<LanguageId> = listOf(LanguageId.ENGLISH, LanguageId.HINGLISH),
+    val voiceLanguageCode: String = VoiceLanguageCatalog.CODE_AUTO,
+    val addedVoiceLanguages: List<String> = emptyList()
 )
 
 enum class ModelType {

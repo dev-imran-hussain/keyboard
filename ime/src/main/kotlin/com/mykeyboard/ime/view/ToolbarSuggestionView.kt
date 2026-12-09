@@ -194,6 +194,7 @@ class ToolbarSuggestionView(
     private var isPasswordField: Boolean = false
     private var isIncognito: Boolean = false
     private var isVoiceListening: Boolean = false
+    private var voiceLanguageLabel: String = ""
     private var isGamingMode: Boolean = false
     private var lastShowRow2: Boolean = true
 
@@ -266,7 +267,8 @@ class ToolbarSuggestionView(
         newToolbarPrefs: ToolbarPreferences = toolbarPrefs,
         newAdvancedPrefs: AdvancedModePreferences = advancedPrefs,
         newRecentEmojis: List<String> = pendingRecentEmojis,
-        newSnippets: List<SnippetItem> = snippets
+        newSnippets: List<SnippetItem> = snippets,
+        newVoiceLanguageLabel: String = voiceLanguageLabel
     ) {
         activeLanguage = newLanguage
         suggestions = if (passwordField) emptyList() else newSuggestions.take(5)
@@ -275,6 +277,7 @@ class ToolbarSuggestionView(
         isPasswordField = passwordField
         isIncognito = incognito
         isVoiceListening = voiceListening
+        voiceLanguageLabel = newVoiceLanguageLabel
         isGamingMode = gamingModeActive
         toolbarPrefs = newToolbarPrefs
         advancedPrefs = newAdvancedPrefs
@@ -541,8 +544,13 @@ class ToolbarSuggestionView(
         if (isVoiceListening && !voiceBannerRect.isEmpty) {
             canvas.drawRoundRect(voiceBannerRect, 14f * density, 14f * density, primaryPillBgPaint)
             canvas.drawRoundRect(voiceBannerRect, 14f * density, 14f * density, outlinePaint)
+            val labelText = if (voiceLanguageLabel.isNotBlank()) {
+                "🎙 Listening ($voiceLanguageLabel)... Tap to Stop"
+            } else {
+                "🎙 Listening... Tap to Stop"
+            }
             canvas.drawText(
-                "🎙 Listening offline... Tap to Stop",
+                labelText,
                 voiceBannerRect.centerX(),
                 voiceBannerRect.centerY() + tBaseline,
                 textPaint
