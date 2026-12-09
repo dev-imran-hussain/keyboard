@@ -2,7 +2,10 @@ package com.mykeyboard.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -133,6 +137,7 @@ fun ProductivityManagersScreen(
                 onShowMessage = onShowMessage
             )
             ProductivityTab.SNIPPETS -> SnippetsAndShortcutsSection(
+                settingsRepository = settingsRepository,
                 snippetRepository = snippetRepository,
                 shortcutRepository = shortcutRepository,
                 onShowMessage = onShowMessage
@@ -410,13 +415,15 @@ private fun ClipboardManagerSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SnippetsAndShortcutsSection(
+    settingsRepository: SettingsRepository,
     snippetRepository: SnippetRepository,
     shortcutRepository: ShortcutRepository,
     onShowMessage: (String) -> Unit
 ) {
+    val settings by settingsRepository.settings.collectAsState()
     val snippets by snippetRepository.snippets.collectAsState()
     val shortcuts by shortcutRepository.shortcuts.collectAsState()
     val scope = rememberCoroutineScope()
@@ -533,7 +540,7 @@ private fun SnippetsAndShortcutsSection(
             ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 SectionHeader(
                     title = "Custom Shortcuts",
-                    subtitle = "Type a trigger like \"mymail\" to expand into a full phrase or email",
+                    subtitle = "Type a trigger like \"mymail\" or \"@home\" to expand into a full phrase or email",
                     trailing = {
                         OutlinedButton(
                             onClick = openNewShortcut,
@@ -546,6 +553,57 @@ private fun SnippetsAndShortcutsSection(
                         }
                     }
                 )
+                Text(
+                    text = "Shortcut Suggestion Highlight Color",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val highlightOptions = listOf(
+                    "Amber Gold" to 0xFFFFB300.toInt(),
+                    "Electric Cyan" to 0xFF00E5FF.toInt(),
+                    "Emerald Mint" to 0xFF00E676.toInt(),
+                    "Coral Rose" to 0xFFFF5277.toInt(),
+                    "Royal Violet" to 0xFFB388FF.toInt()
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    highlightOptions.forEach { (label, argb) ->
+                        FilterChip(
+                            selected = settings.toolbar.shortcutHighlightColor == argb,
+                            onClick = {
+                                settingsRepository.update { cur ->
+                                    cur.copy(toolbar = cur.toolbar.copy(shortcutHighlightColor = argb))
+                                }
+                            },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .background(Color(argb), CircleShape)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                )
+                            },
+                            label = { Text(label) },
+                            modifier = Modifier.heightIn(min = 42.dp)
+                        )
+                    }
+                }
+                val activeShortcutColor = Color(settings.toolbar.shortcutHighlightColor)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = activeShortcutColor.copy(alpha = 0.20f),
+                    border = androidx.compose.foundation.BorderStroke(1.2.dp, activeShortcutColor.copy(alpha = 0.85f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Top Bar Preview: mymail → example@mykeyboard.app",
+                        color = activeShortcutColor,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
                 if (shortcuts.isEmpty()) {
                     StatePlaceholderCard(
                         icon = AppIcons.Bolt,
@@ -1037,9 +1095,7 @@ private fun LocalGifManagerSection(
             StatePlaceholderCard(
                 icon = AppIcons.GifBox,
                 title = "No local GIFs imported yet",
-                description = "Tap below to choose one or multiple .gif files from your device storage.",
-                actionLabel = "Import from Device",
-                onActionClick = { gifPicker.launch(arrayOf("image/gif")) }
+                description = "Use the Import Multiple GIFs button above to choose .gif files from your device storage."
             )
         } else {
             val cols = 2

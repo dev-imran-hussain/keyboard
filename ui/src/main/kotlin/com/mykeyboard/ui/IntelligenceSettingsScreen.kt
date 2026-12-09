@@ -238,25 +238,76 @@ private fun AiFeatureTogglesSection(
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface
         )
+        ExpressiveSwitchRow(
+            title = "Match Active Keyboard Automatically",
+            subtitle = "Follow active keyboard language automatically, or build your own combination below",
+            checked = ai.suggestionLanguageMode == SuggestionLanguageMode.AUTO_KEYBOARD,
+            onCheckedChange = { auto ->
+                settingsRepository.update {
+                    it.copy(
+                        ai = it.ai.copy(
+                            suggestionLanguageMode = if (auto) {
+                                SuggestionLanguageMode.AUTO_KEYBOARD
+                            } else {
+                                SuggestionLanguageMode.CUSTOM_COMBINATION
+                            }
+                        )
+                    )
+                }
+            }
+        )
         Text(
-            text = "Choose whether the suggestion bar predicts English only, Hindi only, Hinglish only, or a combined mix.",
+            text = "Custom Language Combination (Tap to toggle any 1, 2, or 3 languages)",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        val effectiveSelectedLangs: Set<LanguageId> = when (ai.suggestionLanguageMode) {
+            SuggestionLanguageMode.AUTO_KEYBOARD -> emptySet()
+            SuggestionLanguageMode.ENGLISH_ONLY -> setOf(LanguageId.ENGLISH)
+            SuggestionLanguageMode.HINDI_ONLY -> setOf(LanguageId.HINDI)
+            SuggestionLanguageMode.HINGLISH_ONLY -> setOf(LanguageId.HINGLISH)
+            SuggestionLanguageMode.EN_AND_HINGLISH -> setOf(LanguageId.ENGLISH, LanguageId.HINGLISH)
+            SuggestionLanguageMode.ALL_COMBINED -> setOf(LanguageId.ENGLISH, LanguageId.HINDI, LanguageId.HINGLISH)
+            SuggestionLanguageMode.CUSTOM_COMBINATION -> ai.customSuggestionLanguages.toSet()
+        }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SuggestionLanguageMode.entries.forEach { mode ->
+            listOf(
+                LanguageId.ENGLISH to "English",
+                LanguageId.HINDI to "Hindi (हिन्दी)",
+                LanguageId.HINGLISH to "Hinglish"
+            ).forEach { (lang, label) ->
+                val selected = lang in effectiveSelectedLangs
                 FilterChip(
-                    selected = ai.suggestionLanguageMode == mode,
+                    selected = selected,
                     onClick = {
-                        settingsRepository.update {
-                            it.copy(ai = it.ai.copy(suggestionLanguageMode = mode))
+                        settingsRepository.update { cur ->
+                            val currentSet = when (cur.ai.suggestionLanguageMode) {
+                                SuggestionLanguageMode.CUSTOM_COMBINATION -> cur.ai.customSuggestionLanguages.toMutableList()
+                                SuggestionLanguageMode.AUTO_KEYBOARD -> cur.ai.customSuggestionLanguages.toMutableList()
+                                SuggestionLanguageMode.ENGLISH_ONLY -> mutableListOf(LanguageId.ENGLISH)
+                                SuggestionLanguageMode.HINDI_ONLY -> mutableListOf(LanguageId.HINDI)
+                                SuggestionLanguageMode.HINGLISH_ONLY -> mutableListOf(LanguageId.HINGLISH)
+                                SuggestionLanguageMode.EN_AND_HINGLISH -> mutableListOf(LanguageId.ENGLISH, LanguageId.HINGLISH)
+                                SuggestionLanguageMode.ALL_COMBINED -> mutableListOf(LanguageId.ENGLISH, LanguageId.HINDI, LanguageId.HINGLISH)
+                            }
+                            if (lang in currentSet && currentSet.size > 1) {
+                                currentSet.remove(lang)
+                            } else if (lang !in currentSet) {
+                                currentSet.add(lang)
+                            }
+                            cur.copy(
+                                ai = cur.ai.copy(
+                                    suggestionLanguageMode = SuggestionLanguageMode.CUSTOM_COMBINATION,
+                                    customSuggestionLanguages = currentSet.distinct()
+                                )
+                            )
                         }
                     },
-                    label = { Text(mode.label) },
+                    label = { Text(label) },
                     modifier = Modifier.heightIn(min = 44.dp)
                 )
             }

@@ -1608,9 +1608,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
 
         val state = stateMachine.state.value
-        val before = inputController.getTextBeforeCursor(64).toString()
-        val nonSpaceToken = extractTrailingNonSpaceToken(before)
-        val rawCursorToken = extractTrailingToken(before)
+        val ai = deps.settingsRepository.settings.value.ai
+        val needBeforeCtx = forcedToken.isNullOrEmpty() || forceNextWord || ai.autoSpellCorrectionEnabled || ai.nextWordPredictionEnabled
+        val before = if (needBeforeCtx) inputController.getTextBeforeCursor(64).toString() else ""
+        val nonSpaceToken = if (before.isNotEmpty()) extractTrailingNonSpaceToken(before) else ""
+        val rawCursorToken = if (before.isNotEmpty()) extractTrailingToken(before) else ""
         val token = when {
             forceNextWord -> ""
             !forcedToken.isNullOrEmpty() -> forcedToken
@@ -1625,14 +1627,13 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
         pendingShortcut = shortcutMatch
 
-        val ai = deps.settingsRepository.settings.value.ai
         val expectedRevision = stateMachine.currentRevision
         val scope = serviceScope ?: return
         val cachedPrev1 = trackedPrevWord1
         val cachedPrev2 = trackedPrevWord2
-        val targetLangs = resolveSuggestionLanguages(state.activeLanguage, ai.suggestionLanguageMode)
-        val wantsDevanagariForLatin = ai.suggestionLanguageMode == SuggestionLanguageMode.HINDI_ONLY ||
-            ai.suggestionLanguageMode == SuggestionLanguageMode.ALL_COMBINED
+        val targetLangs = resolveSuggestionLanguages(state.activeLanguage, ai.suggestionLanguageMode, ai.customSuggestionLanguages)
+        val wantsDevanagariForLatin = LanguageId.HINDI in targetLangs &&
+            (ai.suggestionLanguageMode != SuggestionLanguageMode.AUTO_KEYBOARD || state.activeLanguage == LanguageId.HINGLISH)
 
         suggestionJob?.cancel()
         suggestionJob = scope.launch(deps.dispatchers.mainImmediate) {
@@ -1777,7 +1778,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
     private fun resolveSuggestionLanguages(
         keyboardLang: LanguageId,
-        mode: SuggestionLanguageMode
+        mode: SuggestionLanguageMode,
+        customLangs: List<LanguageId>
     ): List<LanguageId> = when (mode) {
         SuggestionLanguageMode.AUTO_KEYBOARD -> listOf(keyboardLang)
         SuggestionLanguageMode.ENGLISH_ONLY -> listOf(LanguageId.ENGLISH)
@@ -1790,6 +1792,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             LanguageId.HINGLISH,
             LanguageId.HINDI
         ).distinct()
+        SuggestionLanguageMode.CUSTOM_COMBINATION -> customLangs.ifEmpty { listOf(keyboardLang) }
     }
 
     private fun pushWordToTrackedHistory(word: String) {
@@ -1894,7 +1897,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         } else {
             theme.customFontPath
         }
-        val renderKey = "${theme.id}|${theme.backgroundColor}|${theme.backgroundSecondaryColor}|${theme.accentColor}|${theme.backgroundPath}|$effectiveFontName|$effectiveFontPath|$rgbAnimationsEnabled"
+        val renderKey = "${theme.id}|${theme.type}|${theme.transparency}|${theme.keyStyle}|${theme.showKeyBorders}|${theme.backgroundColor}|${theme.backgroundSecondaryColor}|${theme.keyBackgroundColor}|${theme.keyTextColor}|${theme.accentColor}|${theme.backgroundPath}|$effectiveFontName|$effectiveFontPath|$rgbAnimationsEnabled"
         if (renderKey == lastAppliedThemeRenderKey) return
         lastAppliedThemeRenderKey = renderKey
 
@@ -2158,6 +2161,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
             BitmapFactory.decodeFile(absolutePath, decodeOpts)
+                ?: BitmapFactory.decodeFile(absolutePath)
         }.getOrNull()
         releaseCachedBitmap()
         if (decoded != null) {
@@ -2379,7 +2383,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         val scope = serviceScope ?: return
         val ai = deps.settingsRepository.settings.value.ai
         val gamingMode = deps.settingsRepository.settings.value.advanced.gamingModeEnabled
-        val targetLangs = resolveSuggestionLanguages(state.activeLanguage, ai.suggestionLanguageMode)
+        val targetLangs = resolveSuggestionLanguages(state.activeLanguage, ai.suggestionLanguageMode, ai.customSuggestionLanguages)
+        val hindiStrictOnly = targetLangs.size == 1 && targetLangs.first() == LanguageId.HINDI
 
         suggestionJob = scope.launch(deps.dispatchers.mainImmediate) {
             val chips = buildList {
@@ -2394,21 +2399,17 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     )
                 }
                 if (!gamingMode) {
-                    val baseChips = when (ai.suggestionLanguageMode) {
-                        SuggestionLanguageMode.ENGLISH_ONLY -> emptyList()
-                        else -> engine.getSuggestions(composing, maxResults = 3)
+                    val baseChips = if (targetLangs == listOf(LanguageId.ENGLISH)) {
+                        emptyList()
+                    } else {
+                        engine.getSuggestions(composing, maxResults = 3)
                     }
                     baseChips.forEach { chip ->
                         if (size < 3 && none { it.text == chip.text }) {
-                            add(
-                                if (ai.suggestionLanguageMode == SuggestionLanguageMode.HINDI_ONLY &&
-                                    !chip.text.any { it in '\u0900'..'\u097F' }
-                                ) {
-                                    return@forEach
-                                } else {
-                                    chip.copy(isPrimary = size == 0)
-                                }
-                            )
+                            if (hindiStrictOnly && !chip.text.any { it in '\u0900'..'\u097F' }) {
+                                return@forEach
+                            }
+                            add(chip.copy(isPrimary = size == 0))
                         }
                     }
                     if (ai.smartWordSuggestionsEnabled && size < 3) {
@@ -2416,7 +2417,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                             if (size >= 3) break
                             val extra = deps.predictionEngine.getCompletions(composing, lang, 3)
                             extra.forEach { cand ->
-                                val langOk = if (ai.suggestionLanguageMode == SuggestionLanguageMode.HINDI_ONLY) {
+                                val langOk = if (lang == LanguageId.HINDI) {
                                     cand.text.any { it in '\u0900'..'\u097F' }
                                 } else {
                                     true

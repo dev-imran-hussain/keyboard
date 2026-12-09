@@ -2,8 +2,10 @@ package com.mykeyboard.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -214,17 +217,33 @@ fun AppearanceScreen(
             withContext(Dispatchers.IO) {
                 runCatching {
                     val resolver = context.contentResolver
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                    var sample = 1
-                    while ((bounds.outWidth / sample) > 1080 || (bounds.outHeight / sample) > 720) {
-                        sample *= 2
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val source = ImageDecoder.createSource(resolver, uri)
+                        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            val rw = info.size.width.coerceAtLeast(1)
+                            val rh = info.size.height.coerceAtLeast(1)
+                            if (rw > 1080 || rh > 720) {
+                                val ratio = minOf(1080f / rw, 720f / rh)
+                                decoder.setTargetSize(
+                                    (rw * ratio).toInt().coerceAtLeast(1),
+                                    (rh * ratio).toInt().coerceAtLeast(1)
+                                )
+                            }
+                        }
+                    } else {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        var sample = 1
+                        while ((bounds.outWidth / sample) > 1080 || (bounds.outHeight / sample) > 720) {
+                            sample *= 2
+                        }
+                        val opts = BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        }
+                        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
                     }
-                    val opts = BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = Bitmap.Config.RGB_565
-                    }
-                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
                 }.getOrNull()
             }
         } else {
@@ -250,12 +269,12 @@ fun AppearanceScreen(
     }
 
     val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
             selectedPhotoUri = uri
             seedDraftFromActiveTheme("Photo Theme")
-            draftTransparency = 0.42f
+            draftTransparency = 0.52f
             draftBorders = true
             draftIsGradient = false
             showCustomizerSheet = true
@@ -343,7 +362,7 @@ fun AppearanceScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = { photoPicker.launch(arrayOf("image/*")) },
+                        onClick = { photoPicker.launch("image/*") },
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
@@ -425,24 +444,6 @@ fun AppearanceScreen(
         secondaryContent = {
             when (activeSection) {
                 AppearanceSection.THEMES -> {
-                    ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)) {
-                        SectionHeader(
-                            title = "Photo Theme Studio",
-                            subtitle = "Pick any photo from your gallery and tune key transparency & contrast with live keyboard preview"
-                        )
-                        Button(
-                            onClick = { photoPicker.launch(arrayOf("image/*")) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(AppIcons.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Choose Photo & Preview Keyboard")
-                        }
-                    }
-
                     SectionHeader(
                         title = "Theme Gallery",
                         subtitle = "Tap any theme to apply immediately across the keyboard"
@@ -453,13 +454,37 @@ fun AppearanceScreen(
                             title = "No themes available",
                             description = "Create a custom photo theme or customize the default dark palette.",
                             actionLabel = "Create Photo Theme",
-                            onActionClick = { photoPicker.launch(arrayOf("image/*")) }
+                            onActionClick = { photoPicker.launch("image/*") }
                         )
                     } else {
                         themes.forEach { theme ->
                             val isSelected = theme.id == activeTheme.id
+                            val cardPhotoPath = remember(theme.backgroundPath, theme.type) {
+                                if (theme.type == ThemeType.CUSTOM_PHOTO) {
+                                    themeRepository.resolveBackgroundPath(theme.backgroundPath)
+                                } else {
+                                    null
+                                }
+                            }
+                            var cardPhotoBitmap by remember(cardPhotoPath) { mutableStateOf<Bitmap?>(null) }
+                            LaunchedEffect(cardPhotoPath) {
+                                cardPhotoBitmap = if (cardPhotoPath != null) {
+                                    withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val opts = BitmapFactory.Options().apply {
+                                                inSampleSize = 4
+                                                inPreferredConfig = Bitmap.Config.RGB_565
+                                            }
+                                            BitmapFactory.decodeFile(cardPhotoPath, opts)
+                                        }.getOrNull()
+                                    }
+                                } else {
+                                    null
+                                }
+                            }
                             ThemeGalleryCard(
                                 theme = theme,
+                                backgroundBitmap = cardPhotoBitmap,
                                 isSelected = isSelected,
                                 onSelect = {
                                     settingsRepository.update {
@@ -668,8 +693,13 @@ fun AppearanceScreen(
                                     cur.copy(toolbar = nextToolbar)
                                 }
                             }
+                            Text(
+                                text = if (gradientSlotIsEnd) "End Color RGB Sliders" else "Start Color RGB Sliders",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             RgbChannelSliderRow(
-                                label = if (gradientSlotIsEnd) "End R" else "Start R",
+                                label = "R",
                                 value = curR,
                                 trackColor = Color(0xFFEF5350),
                                 onValueChange = { r ->
@@ -677,7 +707,7 @@ fun AppearanceScreen(
                                 }
                             )
                             RgbChannelSliderRow(
-                                label = if (gradientSlotIsEnd) "End G" else "Start G",
+                                label = "G",
                                 value = curG,
                                 trackColor = Color(0xFF66BB6A),
                                 onValueChange = { g ->
@@ -685,7 +715,7 @@ fun AppearanceScreen(
                                 }
                             )
                             RgbChannelSliderRow(
-                                label = if (gradientSlotIsEnd) "End B" else "Start B",
+                                label = "B",
                                 value = curB,
                                 trackColor = Color(0xFF42A5F5),
                                 onValueChange = { b ->
@@ -1440,7 +1470,7 @@ fun AppearanceScreen(
                     )
                     if (selectedPhotoUri != null) {
                         OutlinedButton(
-                            onClick = { photoPicker.launch(arrayOf("image/*")) },
+                            onClick = { photoPicker.launch("image/*") },
                             enabled = !isImporting,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1654,6 +1684,7 @@ fun AppearanceScreen(
 @Composable
 private fun ThemeGalleryCard(
     theme: ThemeConfig,
+    backgroundBitmap: Bitmap? = null,
     isSelected: Boolean,
     onSelect: () -> Unit,
     onDelete: (() -> Unit)?
@@ -1663,7 +1694,11 @@ private fun ThemeGalleryCard(
         onClick = onSelect,
         stateLabel = if (isSelected) "Active theme" else "Inactive theme"
     ) {
-        InteractiveKeyboardPreview(theme = theme, height = 84.dp)
+        InteractiveKeyboardPreview(
+            theme = theme,
+            backgroundBitmap = backgroundBitmap,
+            height = 84.dp
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -2060,7 +2095,8 @@ private fun RgbChannelSliderRow(
             text = "$label:",
             style = MaterialTheme.typography.labelLarge,
             color = trackColor,
-            modifier = Modifier.width(22.dp)
+            maxLines = 1,
+            modifier = Modifier.widthIn(min = 24.dp)
         )
         Slider(
             value = value.toFloat(),

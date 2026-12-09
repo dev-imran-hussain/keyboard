@@ -82,6 +82,11 @@ class ToolbarSuggestionView(
 
     private val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val primaryPillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val shortcutPillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val shortcutStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.25f * density
+    }
     private val activeHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -336,8 +341,11 @@ class ToolbarSuggestionView(
             stripAnimProgress = 1f
             return
         }
-        // Only smooth fade/slide when switching strips; selecting inside same strip stays locked
-        if (prevKey != nextKey) {
+        // Instant appearance for Suggestions on 1st letter; smooth fade/slide when switching tool strips
+        if (nextKey == "SUGGESTIONS") {
+            stripSwitchAnimator?.cancel()
+            stripAnimProgress = 1f
+        } else if (prevKey != nextKey) {
             triggerStripSwitchAnimation()
         }
     }
@@ -595,10 +603,40 @@ class ToolbarSuggestionView(
                 if (bgLuminance > 0.45f) 0xFF0B57D0.toInt() else 0xFFFFB74D.toInt()
             }
 
+            val shortcutHighlight = toolbarPrefs.shortcutHighlightColor
+            val shortcutTextColor = if (colorLuminanceDistance(shortcutHighlight, effectiveBgSample) >= 0.18f) {
+                shortcutHighlight
+            } else {
+                contrastFallbackText
+            }
+            shortcutPillPaint.color = (shortcutHighlight and 0x00FFFFFF) or (0x3D shl 24)
+            shortcutStrokePaint.color = (shortcutHighlight and 0x00FFFFFF) or (0xDC shl 24)
+
             for (i in suggestionItems.indices) {
                 val (rect, chip) = suggestionItems[i]
-                val isHighlight = chip.isPrimary || chip.isSpellingCorrection || chip.isTransliteration || chip.isShortcutExpansion
-                if (isHighlight) {
+                val isHighlight = chip.isPrimary || chip.isSpellingCorrection || chip.isTransliteration
+                if (chip.isShortcutExpansion) {
+                    canvas.drawRoundRect(
+                        rect.left + 2f * density,
+                        rect.top + 2f * density,
+                        rect.right - 2f * density,
+                        rect.bottom - 2f * density,
+                        12f * density,
+                        12f * density,
+                        shortcutPillPaint
+                    )
+                    canvas.drawRoundRect(
+                        rect.left + 2f * density,
+                        rect.top + 2f * density,
+                        rect.right - 2f * density,
+                        rect.bottom - 2f * density,
+                        12f * density,
+                        12f * density,
+                        shortcutStrokePaint
+                    )
+                    suggestionTextPaint.typeface = Typeface.DEFAULT_BOLD
+                    suggestionTextPaint.color = shortcutTextColor
+                } else if (isHighlight) {
                     canvas.drawRoundRect(
                         rect.left + 2f * density,
                         rect.top + 2f * density,

@@ -183,6 +183,7 @@ class RoomThemeRepository(
                 createdAt = if (theme.createdAt > 0L) theme.createdAt else System.currentTimeMillis()
             )
             databaseProvider().themeDao().upsert(cleanTheme.toEntity())
+            _themes.value = _themes.value.filterNot { it.id == cleanTheme.id } + cleanTheme
             cleanTheme
         }
     }

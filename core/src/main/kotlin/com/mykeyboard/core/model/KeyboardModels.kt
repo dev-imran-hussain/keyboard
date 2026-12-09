@@ -431,7 +431,8 @@ enum class SuggestionLanguageMode(val id: String, val label: String) {
     HINDI_ONLY("hi", "Hindi Only (हिन्दी)"),
     HINGLISH_ONLY("hinglish", "Hinglish Only"),
     EN_AND_HINGLISH("en_hinglish", "English + Hinglish"),
-    ALL_COMBINED("all", "All (En + Hi + Hinglish)")
+    ALL_COMBINED("all", "All (En + Hi + Hinglish)"),
+    CUSTOM_COMBINATION("custom", "Custom Combination")
 }
 
 data class AiPreferences(
@@ -445,7 +446,8 @@ data class AiPreferences(
     val voiceTypingEnabled: Boolean = true,
     val translationSourceCode: String = "en",
     val translationTargetCode: String = "hi",
-    val suggestionLanguageMode: SuggestionLanguageMode = SuggestionLanguageMode.AUTO_KEYBOARD
+    val suggestionLanguageMode: SuggestionLanguageMode = SuggestionLanguageMode.AUTO_KEYBOARD,
+    val customSuggestionLanguages: List<LanguageId> = listOf(LanguageId.ENGLISH, LanguageId.HINGLISH)
 )
 
 enum class ModelType {
@@ -576,7 +578,8 @@ data class ToolbarPreferences(
     val toolbarGradientEnabled: Boolean = true,
     val toolbarGradientStartColor: Int? = null,
     val toolbarGradientEndColor: Int? = null,
-    val suggestionTextColor: Int? = null
+    val suggestionTextColor: Int? = null,
+    val shortcutHighlightColor: Int = 0xFFFFB300.toInt()
 )
 
 data class AppearancePreferences(

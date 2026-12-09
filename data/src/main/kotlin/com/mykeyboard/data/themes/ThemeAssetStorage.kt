@@ -3,6 +3,7 @@ package com.mykeyboard.data.themes
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -37,32 +38,49 @@ class ThemeAssetStorage(
         withContext(dispatchers.io) {
             runCatching {
                 val resolver = appContext.contentResolver
-                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(sourceUri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, boundsOpts)
-                } ?: error("Unable to open selected image stream")
+                val scaled: Bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val source = ImageDecoder.createSource(resolver, sourceUri)
+                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        val rawW = info.size.width.coerceAtLeast(1)
+                        val rawH = info.size.height.coerceAtLeast(1)
+                        if (rawW > MAX_BG_WIDTH || rawH > MAX_BG_HEIGHT) {
+                            val ratio = minOf(MAX_BG_WIDTH.toFloat() / rawW, MAX_BG_HEIGHT.toFloat() / rawH)
+                            decoder.setTargetSize(
+                                (rawW * ratio).toInt().coerceAtLeast(1),
+                                (rawH * ratio).toInt().coerceAtLeast(1)
+                            )
+                        }
+                    }
+                } else {
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(sourceUri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, boundsOpts)
+                    } ?: error("Unable to open selected image stream")
 
-                if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
-                    error("Selected file is not a valid image")
-                }
+                    if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
+                        error("Selected file is not a valid image")
+                    }
 
-                val sampleSize = calculateInSampleSize(
-                    rawWidth = boundsOpts.outWidth,
-                    rawHeight = boundsOpts.outHeight,
-                    reqWidth = MAX_BG_WIDTH,
-                    reqHeight = MAX_BG_HEIGHT
-                )
-                val decodeOpts = BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                val decoded = resolver.openInputStream(sourceUri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, decodeOpts)
-                } ?: error("Failed to decode image")
+                    val sampleSize = calculateInSampleSize(
+                        rawWidth = boundsOpts.outWidth,
+                        rawHeight = boundsOpts.outHeight,
+                        reqWidth = MAX_BG_WIDTH,
+                        reqHeight = MAX_BG_HEIGHT
+                    )
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    val decoded = resolver.openInputStream(sourceUri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, decodeOpts)
+                    } ?: error("Failed to decode image")
 
-                val scaled = scaleDownIfNeeded(decoded, MAX_BG_WIDTH, MAX_BG_HEIGHT)
-                if (scaled !== decoded) {
-                    decoded.recycle()
+                    val resized = scaleDownIfNeeded(decoded, MAX_BG_WIDTH, MAX_BG_HEIGHT)
+                    if (resized !== decoded) {
+                        decoded.recycle()
+                    }
+                    resized
                 }
 
                 val isLight = estimateIsLightBitmap(scaled)

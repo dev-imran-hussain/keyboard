@@ -103,9 +103,10 @@ internal object PredictionLexicons {
         // Days & months
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
-        // Numbers as words
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        "hundred", "thousand", "million", "please", "receive", "received", "separate"
+        // Numbers as words + complete rare initial letters (q, x, z)
+        "zero", "zone", "zoom", "zip", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "hundred", "thousand", "million", "please", "receive", "received", "separate",
+        "quote", "quality", "query", "extra", "exact", "exam", "example", "xbox", "xmas", "xerox", "yoga", "yellow", "young", "just", "join", "job"
     ).distinct()
 
     val englishRankMap: Map<String, Int> by lazy {

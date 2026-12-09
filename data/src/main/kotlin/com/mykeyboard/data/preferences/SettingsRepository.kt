@@ -166,6 +166,7 @@ class DataStoreSettingsRepository(
                     if (gradEnd != null) prefs[KEY_TOOLBAR_GRADIENT_END] = gradEnd else prefs.remove(KEY_TOOLBAR_GRADIENT_END)
                     val sugColor = updated.toolbar.suggestionTextColor
                     if (sugColor != null) prefs[KEY_SUGGESTION_TEXT_COLOR] = sugColor else prefs.remove(KEY_SUGGESTION_TEXT_COLOR)
+                    prefs[KEY_SHORTCUT_HIGHLIGHT_COLOR] = updated.toolbar.shortcutHighlightColor
                     prefs[KEY_ACTIVE_THEME_ID] = updated.appearance.activeThemeId
                     prefs[KEY_ACTIVE_PROFILE_ID] = updated.appearance.activeProfileId
                     prefs[KEY_RGB_ANIMATED] = updated.appearance.rgbAnimationsEnabled
@@ -198,6 +199,7 @@ class DataStoreSettingsRepository(
                     prefs[KEY_TRANSLATE_SRC] = updated.ai.translationSourceCode
                     prefs[KEY_TRANSLATE_TGT] = updated.ai.translationTargetCode
                     prefs[KEY_SUGGESTION_LANG_MODE] = updated.ai.suggestionLanguageMode.id
+                    prefs[KEY_CUSTOM_SUGGESTION_LANGS] = updated.ai.customSuggestionLanguages.joinToString(",") { it.bcp47 }
                     prefs[KEY_FORM_FACTOR] = updated.advanced.formFactor.name
                     prefs[KEY_ONE_HAND_WIDTH] = updated.advanced.oneHandedWidthFraction
                     prefs[KEY_SPLIT_GAP] = updated.advanced.splitGapDp
@@ -277,7 +279,8 @@ class DataStoreSettingsRepository(
             toolbarGradientEnabled = this[KEY_TOOLBAR_GRADIENT_ENABLED] ?: true,
             toolbarGradientStartColor = this[KEY_TOOLBAR_GRADIENT_START],
             toolbarGradientEndColor = this[KEY_TOOLBAR_GRADIENT_END],
-            suggestionTextColor = this[KEY_SUGGESTION_TEXT_COLOR]
+            suggestionTextColor = this[KEY_SUGGESTION_TEXT_COLOR],
+            shortcutHighlightColor = this[KEY_SHORTCUT_HIGHLIGHT_COLOR] ?: 0xFFFFB300.toInt()
         )
         val appearance = AppearancePreferences(
             activeThemeId = this[KEY_ACTIVE_THEME_ID] ?: BuiltInThemes.Dark.id,
@@ -312,7 +315,13 @@ class DataStoreSettingsRepository(
             translationTargetCode = this[KEY_TRANSLATE_TGT] ?: "hi",
             suggestionLanguageMode = this[KEY_SUGGESTION_LANG_MODE]?.let { id ->
                 SuggestionLanguageMode.entries.firstOrNull { it.id == id }
-            } ?: SuggestionLanguageMode.AUTO_KEYBOARD
+            } ?: SuggestionLanguageMode.AUTO_KEYBOARD,
+            customSuggestionLanguages = this[KEY_CUSTOM_SUGGESTION_LANGS]
+                ?.split(",")
+                ?.mapNotNull { code -> LanguageId.entries.firstOrNull { it.bcp47 == code } }
+                ?.distinct()
+                ?.ifEmpty { listOf(LanguageId.ENGLISH, LanguageId.HINGLISH) }
+                ?: listOf(LanguageId.ENGLISH, LanguageId.HINGLISH)
         )
 
         val advanced = AdvancedModePreferences(
@@ -384,6 +393,7 @@ class DataStoreSettingsRepository(
         val KEY_TOOLBAR_GRADIENT_START = intPreferencesKey("toolbar_gradient_start_color")
         val KEY_TOOLBAR_GRADIENT_END = intPreferencesKey("toolbar_gradient_end_color")
         val KEY_SUGGESTION_TEXT_COLOR = intPreferencesKey("toolbar_suggestion_text_color")
+        val KEY_SHORTCUT_HIGHLIGHT_COLOR = intPreferencesKey("toolbar_shortcut_highlight_color")
         val KEY_ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val KEY_ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
         val KEY_RGB_ANIMATED = booleanPreferencesKey("rgb_animations_enabled")
@@ -406,6 +416,7 @@ class DataStoreSettingsRepository(
         val KEY_TRANSLATE_SRC = stringPreferencesKey("ai_translate_src")
         val KEY_TRANSLATE_TGT = stringPreferencesKey("ai_translate_tgt")
         val KEY_SUGGESTION_LANG_MODE = stringPreferencesKey("ai_suggestion_lang_mode")
+        val KEY_CUSTOM_SUGGESTION_LANGS = stringPreferencesKey("ai_custom_suggestion_langs")
         val KEY_FORM_FACTOR = stringPreferencesKey("adv_form_factor")
         val KEY_ONE_HAND_WIDTH = floatPreferencesKey("adv_one_hand_width")
         val KEY_SPLIT_GAP = floatPreferencesKey("adv_split_gap_dp")
@@ -444,6 +455,11 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
             toolbarSizeScale = raw.toolbar.toolbarSizeScale.coerceIn(0.85f, 1.45f),
             toolbarItemScale = raw.toolbar.toolbarItemScale.coerceIn(0.80f, 1.45f),
             suggestionSizeScale = raw.toolbar.suggestionSizeScale.coerceIn(0.80f, 1.55f)
+        ),
+        ai = raw.ai.copy(
+            customSuggestionLanguages = raw.ai.customSuggestionLanguages.distinct().ifEmpty {
+                listOf(LanguageId.ENGLISH)
+            }
         ),
         appearance = raw.appearance.copy(
             activeThemeId = raw.appearance.activeThemeId.ifBlank { BuiltInThemes.Dark.id }
