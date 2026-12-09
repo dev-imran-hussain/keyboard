@@ -4,6 +4,7 @@ import com.mykeyboard.core.model.LanguageId
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.hypot
 
 /**
  * High-speed, indexed offline word completion and n-gram (trigram + bigram + personal adaptive)
@@ -15,7 +16,9 @@ class LocalPredictionEngine : PredictionEngine {
     private val learnedBigrams = ConcurrentHashMap<LanguageId, ConcurrentHashMap<String, ConcurrentHashMap<String, Int>>>()
 
     private val englishBuckets: Map<Char, List<String>> by lazy {
-        PredictionLexicons.englishWords.groupBy { it.first().lowercaseChar() }
+        (PredictionLexicons.englishWords + PredictionLexicons.hinglishWords)
+            .distinct()
+            .groupBy { it.first().lowercaseChar() }
     }
     private val hindiBuckets: Map<Char, List<String>> by lazy {
         PredictionLexicons.hindiWords.groupBy { it.first() }
@@ -172,6 +175,168 @@ class LocalPredictionEngine : PredictionEngine {
         return matches
     }
 
+    override suspend fun predictGlideWords(
+        swipedChars: String,
+        keyPath: List<Pair<Float, Float>>,
+        keyCenters: Map<Char, Pair<Float, Float>>,
+        keyWidthPx: Float,
+        language: LanguageId,
+        maxResults: Int
+    ): List<SuggestionCandidate> {
+        if (maxResults <= 0 || keyPath.isEmpty() || keyCenters.isEmpty() || language == LanguageId.HINDI) {
+            return emptyList()
+        }
+        currentCoroutineContext().ensureActive()
+
+        val sampledPath = downsamplePath(keyPath, MAX_GLIDE_PATH_POINTS)
+        val unitPx = keyWidthPx.coerceAtLeast(16f)
+        val startPt = sampledPath.first()
+        val endPt = sampledPath.last()
+        val cleanSwiped = swipedChars.lowercase().filter { it in 'a'..'z' }
+        val firstSwiped = cleanSwiped.firstOrNull()
+        val lastSwiped = cleanSwiped.lastOrNull()
+
+        val vocab: List<String> = when (language) {
+            LanguageId.ENGLISH -> PredictionLexicons.englishWords
+            LanguageId.HINGLISH -> (PredictionLexicons.hinglishWords + PredictionLexicons.englishWords).distinct()
+            LanguageId.HINDI -> emptyList()
+        }
+        val learned = learnedWordFreq[language]
+        val candidates = if (learned.isNullOrEmpty()) {
+            vocab
+        } else {
+            (learned.entries.sortedByDescending { it.value }.map { it.key } + vocab).distinct()
+        }
+
+        data class ScoredWord(val word: String, val cost: Float)
+        val scored = ArrayList<ScoredWord>(24)
+
+        for (rank in candidates.indices) {
+            val word = candidates[rank]
+            val letters = word.lowercase().filter { it in 'a'..'z' }
+            if (letters.length < 2) continue
+
+            val firstCenter = keyCenters[letters.first()] ?: continue
+            val lastCenter = keyCenters[letters.last()] ?: continue
+            val startDist = hypot(startPt.first - firstCenter.first, startPt.second - firstCenter.second) / unitPx
+            val endDist = hypot(endPt.first - lastCenter.first, endPt.second - lastCenter.second) / unitPx
+            if (startDist > 1.75f || endDist > 1.75f) continue
+
+            // Monotonic character-to-path alignment
+            var pIdx = 0
+            var sumDist = 0f
+            var prevChar = '\u0000'
+            var alignedOk = true
+            for (c in letters) {
+                val center = keyCenters[c]
+                if (center == null) {
+                    alignedOk = false
+                    break
+                }
+                if (c == prevChar) {
+                    val samePt = sampledPath[pIdx.coerceAtMost(sampledPath.lastIndex)]
+                    val d = hypot(samePt.first - center.first, samePt.second - center.second) / unitPx
+                    sumDist += d * 0.65f
+                    continue
+                }
+                prevChar = c
+                var bestJ = pIdx
+                var bestScore = Float.MAX_VALUE
+                for (j in pIdx until sampledPath.size) {
+                    val pt = sampledPath[j]
+                    val d = hypot(pt.first - center.first, pt.second - center.second) / unitPx
+                    val stepCost = d + (j - pIdx) * 0.025f
+                    if (stepCost < bestScore) {
+                        bestScore = stepCost
+                        bestJ = j
+                    }
+                }
+                val bestPt = sampledPath[bestJ]
+                val rawD = hypot(bestPt.first - center.first, bestPt.second - center.second) / unitPx
+                if (rawD > 2.25f) {
+                    alignedOk = false
+                    break
+                }
+                sumDist += rawD
+                pIdx = bestJ
+            }
+            if (!alignedOk) continue
+
+            val avgSpatial = sumDist / letters.length
+            if (avgSpatial > 1.35f) continue
+
+            // Ensure interior trajectory waypoints aren't wildly outside the candidate's letters
+            var waypointPenalty = 0f
+            if (sampledPath.size >= 4) {
+                val sampleIndices = intArrayOf(
+                    sampledPath.size / 4,
+                    sampledPath.size / 2,
+                    (sampledPath.size * 3) / 4
+                )
+                for (idx in sampleIndices) {
+                    val pt = sampledPath[idx]
+                    var minLetterDist = Float.MAX_VALUE
+                    for (c in letters) {
+                        val kc = keyCenters[c] ?: continue
+                        val d = hypot(pt.first - kc.first, pt.second - kc.second) / unitPx
+                        if (d < minLetterDist) minLetterDist = d
+                    }
+                    if (minLetterDist > 1.65f) {
+                        waypointPenalty += (minLetterDist - 1.65f) * 0.55f
+                    }
+                }
+            }
+
+            val anchorBonus =
+                (if (firstSwiped != null && letters.first() == firstSwiped) 0.28f else 0f) +
+                    (if (lastSwiped != null && letters.last() == lastSwiped) 0.28f else 0f)
+            val subseqBonus = if (cleanSwiped.isNotEmpty() && isCharSubsequence(letters, cleanSwiped)) 0.24f else 0f
+            val learnedCount = learned?.get(word) ?: 0
+            val freqBonus = (0.36f / (1f + rank * 0.025f)) + (learnedCount * 0.05f).coerceAtMost(0.30f)
+
+            val totalCost = avgSpatial +
+                startDist * 0.42f +
+                endDist * 0.42f +
+                waypointPenalty -
+                anchorBonus -
+                subseqBonus -
+                freqBonus
+
+            scored.add(ScoredWord(word, totalCost))
+        }
+
+        if (scored.isEmpty()) return emptyList()
+        scored.sortBy { it.cost }
+        val result = ArrayList<SuggestionCandidate>(maxResults)
+        for (i in 0 until minOf(maxResults, scored.size)) {
+            val item = scored[i]
+            val confidence = (1f / (1f + item.cost.coerceAtLeast(0f))).coerceIn(0.15f, 0.99f)
+            result.add(SuggestionCandidate(item.word, confidence))
+        }
+        return result
+    }
+
+    private fun downsamplePath(points: List<Pair<Float, Float>>, maxPts: Int): List<Pair<Float, Float>> {
+        if (points.size <= maxPts) return points
+        val out = ArrayList<Pair<Float, Float>>(maxPts)
+        val lastIdx = points.lastIndex
+        for (i in 0 until maxPts) {
+            val idx = ((i.toFloat() / (maxPts - 1)) * lastIdx).toInt().coerceIn(0, lastIdx)
+            out.add(points[idx])
+        }
+        return out
+    }
+
+    private fun isCharSubsequence(word: String, swiped: String): Boolean {
+        var wi = 0
+        var si = 0
+        while (wi < word.length && si < swiped.length) {
+            if (word[wi] == swiped[si]) wi++
+            si++
+        }
+        return wi == word.length
+    }
+
     override fun recordCommittedWord(
         previousWord: String?,
         committedWord: String,
@@ -180,6 +345,9 @@ class LocalPredictionEngine : PredictionEngine {
         val cleanWord = normalizeToken(committedWord, language)
         if (cleanWord.length < 2 || cleanWord.length > 28) return
         if (cleanWord.any { it.isDigit() || it == '@' || it == '/' || it == ':' }) return
+        val hasDevanagari = cleanWord.any { it in '\u0900'..'\u097F' }
+        if (language == LanguageId.HINDI && !hasDevanagari) return
+        if (language != LanguageId.HINDI && hasDevanagari) return
 
         val freqMap = learnedWordFreq.getOrPut(language) { ConcurrentHashMap() }
         if (freqMap.size >= MAX_LEARNED_WORDS && !freqMap.containsKey(cleanWord)) {
@@ -231,5 +399,6 @@ class LocalPredictionEngine : PredictionEngine {
         const val MAX_LEARNED_WORDS = 300
         const val MAX_LEARNED_BIGRAMS = 400
         const val MAX_NEXT_PER_WORD = 8
+        const val MAX_GLIDE_PATH_POINTS = 36
     }
 }

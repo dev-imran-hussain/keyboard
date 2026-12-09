@@ -86,6 +86,15 @@ interface PredictionEngine {
         maxResults: Int = 3
     ): List<SuggestionCandidate>
 
+    suspend fun predictGlideWords(
+        swipedChars: String,
+        keyPath: List<Pair<Float, Float>>,
+        keyCenters: Map<Char, Pair<Float, Float>>,
+        keyWidthPx: Float,
+        language: LanguageId,
+        maxResults: Int = 4
+    ): List<SuggestionCandidate> = emptyList()
+
     fun recordCommittedWord(
         previousWord: String?,
         committedWord: String,

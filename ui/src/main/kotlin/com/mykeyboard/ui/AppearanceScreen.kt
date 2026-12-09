@@ -134,6 +134,8 @@ fun AppearanceScreen(
     var activeSection by remember(initialSection) { mutableStateOf(initialSection) }
     var showCustomizerSheet by remember { mutableStateOf(false) }
     var isImporting by remember { mutableStateOf(false) }
+    var studioTestText by remember { mutableStateOf("") }
+    var gradientSlotIsEnd by remember { mutableStateOf(false) }
 
     val activeTheme = remember(settings.activeThemeId, themes) {
         themeRepository.getThemeOrDefault(settings.activeThemeId)
@@ -258,6 +260,15 @@ fun AppearanceScreen(
                 SectionHeader(
                     title = "Appearance Studio",
                     subtitle = "${activeTheme.name} • ${activeTheme.keyStyle.name.lowercase().replaceFirstChar { it.uppercase() }} • ${settings.toolbar.activeFontStyle.displayLabel}"
+                )
+                OutlinedTextField(
+                    value = studioTestText,
+                    onValueChange = { studioTestText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Test Keyboard Live") },
+                    placeholder = { Text("Tap here to test sizing, popups, swipe & gradient...") },
+                    shape = RoundedCornerShape(14.dp),
+                    singleLine = true
                 )
                 InteractiveKeyboardPreview(
                     theme = activeTheme,
@@ -423,7 +434,7 @@ fun AppearanceScreen(
 
                         ExpressiveSwitchRow(
                             title = "Top Bar Gradient",
-                            subtitle = "Blend theme colors as a smooth gradient across the top toolbar",
+                            subtitle = "Blend custom or theme colors as a smooth gradient across the top toolbar",
                             checked = settings.toolbar.toolbarGradientEnabled,
                             onCheckedChange = { enabled ->
                                 settingsRepository.update {
@@ -431,6 +442,181 @@ fun AppearanceScreen(
                                 }
                             }
                         )
+
+                        if (settings.toolbar.toolbarGradientEnabled) {
+                            val effectiveStart = settings.toolbar.toolbarGradientStartColor ?: activeTheme.backgroundColor
+                            val effectiveEnd = settings.toolbar.toolbarGradientEndColor ?: activeTheme.backgroundSecondaryColor
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(Color(effectiveStart), Color(effectiveEnd))
+                                        )
+                                    ),
+                                color = Color.Transparent
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "⊞   😀   GIF   📋   🎙",
+                                        color = Color(activeTheme.keyTextColor),
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    StatusPillBadge(
+                                        label = if (settings.toolbar.toolbarGradientStartColor != null || settings.toolbar.toolbarGradientEndColor != null) {
+                                            "Custom Gradient"
+                                        } else {
+                                            "Theme Blend"
+                                        },
+                                        active = true
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = !gradientSlotIsEnd,
+                                    onClick = { gradientSlotIsEnd = false },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .background(Color(effectiveStart), CircleShape)
+                                                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                        )
+                                    },
+                                    label = { Text("Start Color") },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                )
+                                FilterChip(
+                                    selected = gradientSlotIsEnd,
+                                    onClick = { gradientSlotIsEnd = true },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .background(Color(effectiveEnd), CircleShape)
+                                                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                        )
+                                    },
+                                    label = { Text("End Color") },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                )
+                            }
+
+                            val presetGradients = listOf(
+                                Triple("Blush → Mauve", 0xFF2D1924.toInt(), 0xFF6B2D5C.toInt()),
+                                Triple("Midnight → Indigo", 0xFF121622.toInt(), 0xFF2B3568.toInt()),
+                                Triple("Cyber Cyan → Pink", 0xFF0A3242.toInt(), 0xFF681E4C.toInt()),
+                                Triple("Emerald → Teal", 0xFF0E2F26.toInt(), 0xFF155E63.toInt()),
+                                Triple("Sunset Ember", 0xFF3A1818.toInt(), 0xFF8C3B2B.toInt())
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                presetGradients.forEach { (presetName, pStart, pEnd) ->
+                                    FilterChip(
+                                        selected = settings.toolbar.toolbarGradientStartColor == pStart &&
+                                            settings.toolbar.toolbarGradientEndColor == pEnd,
+                                        onClick = {
+                                            settingsRepository.update {
+                                                it.copy(
+                                                    toolbar = it.toolbar.copy(
+                                                        toolbarGradientStartColor = pStart,
+                                                        toolbarGradientEndColor = pEnd
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        Brush.horizontalGradient(listOf(Color(pStart), Color(pEnd)))
+                                                    )
+                                            )
+                                        },
+                                        label = { Text(presetName) },
+                                        modifier = Modifier.heightIn(min = 42.dp)
+                                    )
+                                }
+                                if (settings.toolbar.toolbarGradientStartColor != null || settings.toolbar.toolbarGradientEndColor != null) {
+                                    TextButton(
+                                        onClick = {
+                                            settingsRepository.update {
+                                                it.copy(
+                                                    toolbar = it.toolbar.copy(
+                                                        toolbarGradientStartColor = null,
+                                                        toolbarGradientEndColor = null
+                                                    )
+                                                )
+                                            }
+                                            onShowMessage("Top bar gradient reset to theme colors")
+                                        },
+                                        modifier = Modifier.heightIn(min = 42.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Theme Default")
+                                    }
+                                }
+                            }
+
+                            val editingArgb = if (gradientSlotIsEnd) effectiveEnd else effectiveStart
+                            val curR = (editingArgb ushr 16) and 0xFF
+                            val curG = (editingArgb ushr 8) and 0xFF
+                            val curB = editingArgb and 0xFF
+                            fun updateEditingChannel(newColor: Int) {
+                                settingsRepository.update { cur ->
+                                    val nextToolbar = if (gradientSlotIsEnd) {
+                                        cur.toolbar.copy(toolbarGradientEndColor = newColor)
+                                    } else {
+                                        cur.toolbar.copy(toolbarGradientStartColor = newColor)
+                                    }
+                                    cur.copy(toolbar = nextToolbar)
+                                }
+                            }
+                            RgbChannelSliderRow(
+                                label = if (gradientSlotIsEnd) "End R" else "Start R",
+                                value = curR,
+                                trackColor = Color(0xFFEF5350),
+                                onValueChange = { r ->
+                                    updateEditingChannel((0xFF shl 24) or (r shl 16) or (curG shl 8) or curB)
+                                }
+                            )
+                            RgbChannelSliderRow(
+                                label = if (gradientSlotIsEnd) "End G" else "Start G",
+                                value = curG,
+                                trackColor = Color(0xFF66BB6A),
+                                onValueChange = { g ->
+                                    updateEditingChannel((0xFF shl 24) or (curR shl 16) or (g shl 8) or curB)
+                                }
+                            )
+                            RgbChannelSliderRow(
+                                label = if (gradientSlotIsEnd) "End B" else "Start B",
+                                value = curB,
+                                trackColor = Color(0xFF42A5F5),
+                                onValueChange = { b ->
+                                    updateEditingChannel((0xFF shl 24) or (curR shl 16) or (curG shl 8) or b)
+                                }
+                            )
+                        }
 
                         val currentTools = settings.toolbar.topBarTools
                         currentTools.forEachIndexed { idx, tool ->
@@ -769,8 +955,8 @@ fun AppearanceScreen(
                 AppearanceSection.SIZING -> {
                     ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                         SectionHeader(
-                            title = "Key Proportions & Ergonomics",
-                            subtitle = "Tune key scale, row height, and quick visual aids"
+                            title = "Keys, Popups & Board Geometry",
+                            subtitle = "Scale key labels, board height, spacing, bottom padding, and popups"
                         )
                         ExpressiveSliderRow(
                             title = "Key Text & Symbol Size",
@@ -792,7 +978,7 @@ fun AppearanceScreen(
                         )
                         ExpressiveSliderRow(
                             title = "Key Spacing / Gap",
-                            subtitle = "Adjust space between keys and rows",
+                            subtitle = "Adjust space between keys and rows across QWERTY, ?123, and =\\<",
                             valueLabel = "${(settings.typing.keyGapScale * 100).roundToInt()}%",
                             value = settings.typing.keyGapScale,
                             range = 0.35f..2.20f,
@@ -801,118 +987,15 @@ fun AppearanceScreen(
                             }
                         )
                         ExpressiveSliderRow(
-                            title = "Emoji Grid Size",
-                            subtitle = "Adjust emoji size in the Emoji picker & quick strip",
-                            valueLabel = "${(settings.toolbar.emojiSizeScale * 100).roundToInt()}%",
-                            value = settings.toolbar.emojiSizeScale,
-                            range = 0.85f..1.60f,
-                            onValueChange = { emojiScale ->
-                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(emojiSizeScale = emojiScale)) }
+                            title = "Bottom Padding / Space",
+                            subtitle = "Add ergonomic space between keyboard bottom and screen bottom",
+                            valueLabel = "${settings.typing.keyboardBottomPaddingDp.roundToInt()} dp",
+                            value = settings.typing.keyboardBottomPaddingDp,
+                            range = 0f..48f,
+                            onValueChange = { bottomDp ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(keyboardBottomPaddingDp = bottomDp)) }
                             }
                         )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val previewSp = (26f * settings.toolbar.emojiSizeScale).sp
-                                listOf("😀", "😂", "❤️", "👍", "🙏").forEach { glyph ->
-                                    Text(text = glyph, fontSize = previewSp)
-                                }
-                            }
-                        }
-                        ExpressiveSliderRow(
-                            title = "Top Bar Size",
-                            subtitle = "Adjust height and icon scale of the keyboard top toolbar",
-                            valueLabel = "${(settings.toolbar.toolbarSizeScale * 100).roundToInt()}%",
-                            value = settings.toolbar.toolbarSizeScale,
-                            range = 0.85f..1.45f,
-                            onValueChange = { barScale ->
-                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(toolbarSizeScale = barScale)) }
-                            }
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height((44f * settings.toolbar.toolbarSizeScale).dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height((44f * settings.toolbar.toolbarSizeScale).dp)
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val barSp = (13f * (0.9f + 0.1f * settings.toolbar.toolbarSizeScale)).sp
-                                listOf("⊞", "😀", "📋", "🎙").forEach { icon ->
-                                    Text(text = icon, fontSize = barSp)
-                                }
-                            }
-                        }
-                        ExpressiveSwitchRow(
-                            title = "Dedicated Number Row",
-                            subtitle = "Show 0–9 row permanently above the top QWERTY row",
-                            checked = settings.typing.showNumberRow,
-                            onCheckedChange = { enabled ->
-                                settingsRepository.update { it.copy(typing = it.typing.copy(showNumberRow = enabled)) }
-                            }
-                        )
-                        ExpressiveSwitchRow(
-                            title = "Recent Emoji Strip",
-                            subtitle = "Display quick-tap recent emojis directly above keys",
-                            checked = settings.toolbar.showEmojiStrip,
-                            onCheckedChange = { enabled ->
-                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
-                            }
-                        )
-                        Text(
-                            text = "Default Emoji Skin Tone",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            EmojiSkinTone.entries.forEach { tone ->
-                                val selected = settings.toolbar.defaultEmojiSkinTone == tone
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        settingsRepository.update {
-                                            it.copy(toolbar = it.toolbar.copy(defaultEmojiSkinTone = tone))
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .background(
-                                                    color = androidx.compose.ui.graphics.Color(tone.swatchColor),
-                                                    shape = RoundedCornerShape(50)
-                                                )
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = MaterialTheme.colorScheme.outline,
-                                                    shape = RoundedCornerShape(50)
-                                                )
-                                        )
-                                    },
-                                    label = { Text(tone.label) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                )
-                            }
-                        }
                         ExpressiveSwitchRow(
                             title = "Key Preview Popup",
                             subtitle = "Show magnified callout above pressed letter keys",
@@ -963,13 +1046,161 @@ fun AppearanceScreen(
                             }
                         }
                         ExpressiveSwitchRow(
+                            title = "Swipe Typing (Glide)",
+                            subtitle = "Glide across letters in a single stroke to insert words offline",
+                            checked = settings.typing.swipeTypingEnabled,
+                            onCheckedChange = { enabled ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(swipeTypingEnabled = enabled)) }
+                            }
+                        )
+                        ExpressiveSwitchRow(
                             title = "Swipe Right for 0–9 Number Pad",
-                            subtitle = "Swipe right across keys to open 0–9 pad; swipe left to return",
+                            subtitle = "Swipe right from non-letter keys to open 0–9 pad; swipe left to return",
                             checked = settings.typing.swipeRightForNumbers,
                             onCheckedChange = { enabled ->
                                 settingsRepository.update { it.copy(typing = it.typing.copy(swipeRightForNumbers = enabled)) }
                             }
                         )
+                    }
+
+                    ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        SectionHeader(
+                            title = "Top Bar, Suggestions & Emoji Size",
+                            subtitle = "Control bar height, suggestion word size, emoji size & number rows"
+                        )
+                        ExpressiveSliderRow(
+                            title = "Top Bar Height",
+                            subtitle = "Adjust height of the keyboard top toolbar",
+                            valueLabel = "${(settings.toolbar.toolbarSizeScale * 100).roundToInt()}%",
+                            value = settings.toolbar.toolbarSizeScale,
+                            range = 0.85f..1.45f,
+                            onValueChange = { barScale ->
+                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(toolbarSizeScale = barScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Top Bar Element Size",
+                            subtitle = "Adjust size of top bar icons, buttons & page-2 numbers",
+                            valueLabel = "${(settings.toolbar.toolbarItemScale * 100).roundToInt()}%",
+                            value = settings.toolbar.toolbarItemScale,
+                            range = 0.80f..1.45f,
+                            onValueChange = { itemScale ->
+                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(toolbarItemScale = itemScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Suggestion Word Size",
+                            subtitle = "Adjust text size of suggested & next-word chips in top bar",
+                            valueLabel = "${(settings.toolbar.suggestionSizeScale * 100).roundToInt()}%",
+                            value = settings.toolbar.suggestionSizeScale,
+                            range = 0.80f..1.55f,
+                            onValueChange = { sugScale ->
+                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(suggestionSizeScale = sugScale)) }
+                            }
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((44f * settings.toolbar.toolbarSizeScale).dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height((44f * settings.toolbar.toolbarSizeScale).dp)
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val barSp = (13f * settings.toolbar.toolbarItemScale).sp
+                                listOf("⊞", "😀", "📋", "🎙").forEach { icon ->
+                                    Text(text = icon, fontSize = barSp)
+                                }
+                            }
+                        }
+                        ExpressiveSliderRow(
+                            title = "Emoji Grid Size",
+                            subtitle = "Adjust emoji size in the Emoji picker & quick strip",
+                            valueLabel = "${(settings.toolbar.emojiSizeScale * 100).roundToInt()}%",
+                            value = settings.toolbar.emojiSizeScale,
+                            range = 0.85f..1.60f,
+                            onValueChange = { emojiScale ->
+                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(emojiSizeScale = emojiScale)) }
+                            }
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val previewSp = (26f * settings.toolbar.emojiSizeScale).sp
+                                listOf("😀", "😂", "❤️", "👍", "🙏").forEach { glyph ->
+                                    Text(text = glyph, fontSize = previewSp)
+                                }
+                            }
+                        }
+                        ExpressiveSwitchRow(
+                            title = "Second Emoji & Number Bar",
+                            subtitle = "Enable 2-page bar above keys (Page 1: Recent emojis, Page 2: 1–0 numbers)",
+                            checked = settings.toolbar.showEmojiStrip,
+                            onCheckedChange = { enabled ->
+                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
+                            }
+                        )
+                        ExpressiveSwitchRow(
+                            title = "Dedicated Number Row",
+                            subtitle = "Also keep 0–9 permanently above QWERTY (otherwise on Page 2 of second bar)",
+                            checked = settings.typing.showNumberRow,
+                            onCheckedChange = { enabled ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(showNumberRow = enabled)) }
+                            }
+                        )
+                        Text(
+                            text = "Default Emoji Skin Tone",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EmojiSkinTone.entries.forEach { tone ->
+                                val selected = settings.toolbar.defaultEmojiSkinTone == tone
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        settingsRepository.update {
+                                            it.copy(toolbar = it.toolbar.copy(defaultEmojiSkinTone = tone))
+                                        }
+                                    },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .background(
+                                                    color = androidx.compose.ui.graphics.Color(tone.swatchColor),
+                                                    shape = RoundedCornerShape(50)
+                                                )
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = MaterialTheme.colorScheme.outline,
+                                                    shape = RoundedCornerShape(50)
+                                                )
+                                        )
+                                    },
+                                    label = { Text(tone.label) },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

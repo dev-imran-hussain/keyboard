@@ -623,6 +623,16 @@ private fun ProfilesAndModesDetailSection(
         }
 
         ExpressiveSwitchRow(
+            title = "Swipe Typing (Glide)",
+            subtitle = "Slide across letters in one continuous stroke to type words",
+            checked = settings.typing.swipeTypingEnabled,
+            onCheckedChange = { enabled ->
+                settingsRepository.update {
+                    it.copy(typing = it.typing.copy(swipeTypingEnabled = enabled))
+                }
+            }
+        )
+        ExpressiveSwitchRow(
             title = "Spacebar Cursor Control",
             subtitle = "Slide left or right across the Spacebar to move the text cursor",
             checked = advanced.cursorGestureEnabled,

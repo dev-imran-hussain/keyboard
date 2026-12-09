@@ -140,6 +140,7 @@ class DataStoreSettingsRepository(
                     prefs[KEY_HEIGHT_SCALE] = updated.typing.keyboardHeightScale
                     prefs[KEY_KEY_GAP_SCALE] = updated.typing.keyGapScale
                     prefs[KEY_KEY_POPUP_SCALE] = updated.typing.keyPopupSizeScale
+                    prefs[KEY_BOTTOM_PADDING_DP] = updated.typing.keyboardBottomPaddingDp
                     prefs[KEY_HAPTIC_ENABLED] = updated.typing.hapticEnabled
                     prefs[KEY_HAPTIC_INTENSITY] = updated.typing.hapticIntensity
                     prefs[KEY_SOUND_ENABLED] = updated.typing.soundEnabled
@@ -147,6 +148,7 @@ class DataStoreSettingsRepository(
                     prefs[KEY_LONG_PRESS_DELAY] = updated.typing.longPressDelayMs
                     prefs[KEY_REPEAT_INTERVAL] = updated.typing.backspaceRepeatIntervalMs
                     prefs[KEY_PREVIEW_POPUP] = updated.typing.showKeyPreviewPopup
+                    prefs[KEY_SWIPE_TYPING_ENABLED] = updated.typing.swipeTypingEnabled
                     prefs[KEY_SWIPE_RIGHT_NUMBERS] = updated.typing.swipeRightForNumbers
                     prefs[KEY_TOP_BAR_TOOLS] = updated.toolbar.topBarTools.joinToString(",") { it.id }
                     prefs[KEY_SHOW_EMOJI_STRIP] = updated.toolbar.showEmojiStrip
@@ -154,7 +156,13 @@ class DataStoreSettingsRepository(
                     prefs[KEY_EMOJI_SKIN_TONE] = updated.toolbar.defaultEmojiSkinTone.id
                     prefs[KEY_EMOJI_SIZE_SCALE] = updated.toolbar.emojiSizeScale
                     prefs[KEY_TOOLBAR_SIZE_SCALE] = updated.toolbar.toolbarSizeScale
+                    prefs[KEY_TOOLBAR_ITEM_SCALE] = updated.toolbar.toolbarItemScale
+                    prefs[KEY_SUGGESTION_SIZE_SCALE] = updated.toolbar.suggestionSizeScale
                     prefs[KEY_TOOLBAR_GRADIENT_ENABLED] = updated.toolbar.toolbarGradientEnabled
+                    val gradStart = updated.toolbar.toolbarGradientStartColor
+                    if (gradStart != null) prefs[KEY_TOOLBAR_GRADIENT_START] = gradStart else prefs.remove(KEY_TOOLBAR_GRADIENT_START)
+                    val gradEnd = updated.toolbar.toolbarGradientEndColor
+                    if (gradEnd != null) prefs[KEY_TOOLBAR_GRADIENT_END] = gradEnd else prefs.remove(KEY_TOOLBAR_GRADIENT_END)
                     prefs[KEY_ACTIVE_THEME_ID] = updated.appearance.activeThemeId
                     prefs[KEY_ACTIVE_PROFILE_ID] = updated.appearance.activeProfileId
                     prefs[KEY_RGB_ANIMATED] = updated.appearance.rgbAnimationsEnabled
@@ -226,11 +234,12 @@ class DataStoreSettingsRepository(
             hinglishAutoConvertOnSpace = this[KEY_HINGLISH_SPACE_CONVERT] ?: false
         )
         val typing = TypingPreferences(
-            showNumberRow = this[KEY_SHOW_NUMBER_ROW] ?: true,
+            showNumberRow = this[KEY_SHOW_NUMBER_ROW] ?: false,
             keySizeScale = (this[KEY_KEY_SIZE_SCALE] ?: 1.10f).coerceIn(0.85f, 1.50f),
-            keyboardHeightScale = (this[KEY_HEIGHT_SCALE] ?: 1.08f).coerceIn(0.50f, 1.45f),
-            keyGapScale = (this[KEY_KEY_GAP_SCALE] ?: 1.0f).coerceIn(0.35f, 2.20f),
-            keyPopupSizeScale = (this[KEY_KEY_POPUP_SCALE] ?: 1.15f).coerceIn(0.80f, 2.00f),
+            keyboardHeightScale = (this[KEY_HEIGHT_SCALE] ?: 0.90f).coerceIn(0.50f, 1.45f),
+            keyGapScale = (this[KEY_KEY_GAP_SCALE] ?: 1.00f).coerceIn(0.35f, 2.20f),
+            keyPopupSizeScale = (this[KEY_KEY_POPUP_SCALE] ?: 1.00f).coerceIn(0.80f, 2.00f),
+            keyboardBottomPaddingDp = (this[KEY_BOTTOM_PADDING_DP] ?: 5.0f).coerceIn(0f, 48f),
             hapticEnabled = this[KEY_HAPTIC_ENABLED] ?: true,
             hapticIntensity = (this[KEY_HAPTIC_INTENSITY] ?: 0.6f).coerceIn(0.05f, 1.0f),
             soundEnabled = this[KEY_SOUND_ENABLED] ?: false,
@@ -238,6 +247,7 @@ class DataStoreSettingsRepository(
             longPressDelayMs = (this[KEY_LONG_PRESS_DELAY] ?: 350L).coerceIn(200L, 700L),
             backspaceRepeatIntervalMs = (this[KEY_REPEAT_INTERVAL] ?: 55L).coerceIn(25L, 120L),
             showKeyPreviewPopup = this[KEY_PREVIEW_POPUP] ?: true,
+            swipeTypingEnabled = this[KEY_SWIPE_TYPING_ENABLED] ?: true,
             swipeRightForNumbers = this[KEY_SWIPE_RIGHT_NUMBERS] ?: true
         )
         val parsedTools = this[KEY_TOP_BAR_TOOLS]?.split(",")
@@ -256,9 +266,13 @@ class DataStoreSettingsRepository(
             showEmojiStrip = this[KEY_SHOW_EMOJI_STRIP] ?: true,
             activeFontStyle = fontStyle,
             defaultEmojiSkinTone = skinTone,
-            emojiSizeScale = (this[KEY_EMOJI_SIZE_SCALE] ?: 1.15f).coerceIn(0.85f, 1.60f),
-            toolbarSizeScale = (this[KEY_TOOLBAR_SIZE_SCALE] ?: 1.0f).coerceIn(0.85f, 1.45f),
-            toolbarGradientEnabled = this[KEY_TOOLBAR_GRADIENT_ENABLED] ?: true
+            emojiSizeScale = (this[KEY_EMOJI_SIZE_SCALE] ?: 1.00f).coerceIn(0.85f, 1.60f),
+            toolbarSizeScale = (this[KEY_TOOLBAR_SIZE_SCALE] ?: 0.95f).coerceIn(0.85f, 1.45f),
+            toolbarItemScale = (this[KEY_TOOLBAR_ITEM_SCALE] ?: 1.30f).coerceIn(0.80f, 1.45f),
+            suggestionSizeScale = (this[KEY_SUGGESTION_SIZE_SCALE] ?: 1.20f).coerceIn(0.80f, 1.55f),
+            toolbarGradientEnabled = this[KEY_TOOLBAR_GRADIENT_ENABLED] ?: true,
+            toolbarGradientStartColor = this[KEY_TOOLBAR_GRADIENT_START],
+            toolbarGradientEndColor = this[KEY_TOOLBAR_GRADIENT_END]
         )
         val appearance = AppearancePreferences(
             activeThemeId = this[KEY_ACTIVE_THEME_ID] ?: BuiltInThemes.Dark.id,
@@ -340,6 +354,7 @@ class DataStoreSettingsRepository(
         val KEY_HEIGHT_SCALE = floatPreferencesKey("keyboard_height_scale")
         val KEY_KEY_GAP_SCALE = floatPreferencesKey("key_gap_scale")
         val KEY_KEY_POPUP_SCALE = floatPreferencesKey("key_popup_size_scale")
+        val KEY_BOTTOM_PADDING_DP = floatPreferencesKey("keyboard_bottom_padding_dp")
         val KEY_HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
         val KEY_HAPTIC_INTENSITY = floatPreferencesKey("haptic_intensity")
         val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -347,6 +362,7 @@ class DataStoreSettingsRepository(
         val KEY_LONG_PRESS_DELAY = longPreferencesKey("long_press_delay_ms")
         val KEY_REPEAT_INTERVAL = longPreferencesKey("backspace_repeat_interval_ms")
         val KEY_PREVIEW_POPUP = booleanPreferencesKey("show_key_preview_popup")
+        val KEY_SWIPE_TYPING_ENABLED = booleanPreferencesKey("swipe_typing_enabled")
         val KEY_SWIPE_RIGHT_NUMBERS = booleanPreferencesKey("swipe_right_for_numbers")
         val KEY_TOP_BAR_TOOLS = stringPreferencesKey("toolbar_top_bar_tools")
         val KEY_SHOW_EMOJI_STRIP = booleanPreferencesKey("toolbar_show_emoji_strip")
@@ -354,7 +370,11 @@ class DataStoreSettingsRepository(
         val KEY_EMOJI_SKIN_TONE = stringPreferencesKey("toolbar_emoji_skin_tone")
         val KEY_EMOJI_SIZE_SCALE = floatPreferencesKey("toolbar_emoji_size_scale")
         val KEY_TOOLBAR_SIZE_SCALE = floatPreferencesKey("toolbar_size_scale")
+        val KEY_TOOLBAR_ITEM_SCALE = floatPreferencesKey("toolbar_item_scale")
+        val KEY_SUGGESTION_SIZE_SCALE = floatPreferencesKey("toolbar_suggestion_size_scale")
         val KEY_TOOLBAR_GRADIENT_ENABLED = booleanPreferencesKey("toolbar_gradient_enabled")
+        val KEY_TOOLBAR_GRADIENT_START = intPreferencesKey("toolbar_gradient_start_color")
+        val KEY_TOOLBAR_GRADIENT_END = intPreferencesKey("toolbar_gradient_end_color")
         val KEY_ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val KEY_ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
         val KEY_RGB_ANIMATED = booleanPreferencesKey("rgb_animations_enabled")
@@ -402,6 +422,7 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
             keyboardHeightScale = raw.typing.keyboardHeightScale.coerceIn(0.50f, 1.45f),
             keyGapScale = raw.typing.keyGapScale.coerceIn(0.35f, 2.20f),
             keyPopupSizeScale = raw.typing.keyPopupSizeScale.coerceIn(0.80f, 2.00f),
+            keyboardBottomPaddingDp = raw.typing.keyboardBottomPaddingDp.coerceIn(0f, 48f),
             hapticIntensity = raw.typing.hapticIntensity.coerceIn(0.05f, 1.0f),
             soundVolume = raw.typing.soundVolume.coerceIn(0.0f, 1.0f),
             longPressDelayMs = raw.typing.longPressDelayMs.coerceIn(200L, 700L),
@@ -410,7 +431,9 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
         toolbar = raw.toolbar.copy(
             topBarTools = raw.toolbar.topBarTools.distinct().ifEmpty { ToolbarTool.DEFAULT_BAR },
             emojiSizeScale = raw.toolbar.emojiSizeScale.coerceIn(0.85f, 1.60f),
-            toolbarSizeScale = raw.toolbar.toolbarSizeScale.coerceIn(0.85f, 1.45f)
+            toolbarSizeScale = raw.toolbar.toolbarSizeScale.coerceIn(0.85f, 1.45f),
+            toolbarItemScale = raw.toolbar.toolbarItemScale.coerceIn(0.80f, 1.45f),
+            suggestionSizeScale = raw.toolbar.suggestionSizeScale.coerceIn(0.80f, 1.55f)
         ),
         appearance = raw.appearance.copy(
             activeThemeId = raw.appearance.activeThemeId.ifBlank { BuiltInThemes.Dark.id }

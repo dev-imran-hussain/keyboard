@@ -20,6 +20,9 @@ interface TouchCallbacks {
     fun onCursorGestureStateChanged(active: Boolean)
     fun onCursorStep(deltaSteps: Int)
     fun onSwipeHorizontalToNumbers(toNumbers: Boolean) {}
+    fun onSwipeGlideStart(key: PositionedKey, x: Float, y: Float) {}
+    fun onSwipeGlideMove(key: PositionedKey?, x: Float, y: Float) {}
+    fun onSwipeGlideEnd(cancelled: Boolean) {}
     fun onPressedKeysChanged(pressedIds: Set<String>)
 }
 
@@ -39,6 +42,7 @@ class TouchHandler(
 ) {
     private data class PointerEntry(
         var key: PositionedKey?,
+        val originKey: PositionedKey? = key,
         var downX: Float = 0f,
         var originDownX: Float = 0f,
         var originDownY: Float = 0f,
@@ -47,6 +51,7 @@ class TouchHandler(
         var longPressTriggered: Boolean = false,
         var selectingAlternates: Boolean = false,
         var isCursorDragging: Boolean = false,
+        var isGlideDragging: Boolean = false,
         var swipeTriggered: Boolean = false
     )
 
@@ -63,6 +68,7 @@ class TouchHandler(
     private var cursorStepPx: Float = 32f
     private var swipeNumbersEnabled: Boolean = true
     private var swipeNumbersThresholdPx: Float = 160f
+    private var swipeTypingEnabled: Boolean = false
 
     fun updateLayout(newRows: List<List<PositionedKey>>) {
         rows = newRows
@@ -81,6 +87,16 @@ class TouchHandler(
     fun updateSwipeForNumbers(enabled: Boolean, thresholdPx: Float) {
         swipeNumbersEnabled = enabled
         swipeNumbersThresholdPx = thresholdPx.coerceAtLeast(80f)
+    }
+
+    fun updateSwipeTyping(enabled: Boolean) {
+        swipeTypingEnabled = enabled
+    }
+
+    private fun isGlideEligibleKey(key: PositionedKey?): Boolean {
+        if (key == null || key.spec.type != KeyType.CHARACTER) return false
+        val ch = key.spec.primaryLabel.firstOrNull() ?: return false
+        return key.spec.primaryLabel.length == 1 && ch.isLetter()
     }
 
     fun onTouchEvent(event: MotionEvent): Boolean {
@@ -108,6 +124,13 @@ class TouchHandler(
                         continue
                     }
 
+                    if (entry.isGlideDragging) {
+                        val hoveredGlide = findKeyAt(x, y)
+                        entry.key = hoveredGlide
+                        callbacks.onSwipeGlideMove(hoveredGlide, x, y)
+                        continue
+                    }
+
                     if (entry.swipeTriggered) {
                         continue
                     }
@@ -125,6 +148,30 @@ class TouchHandler(
                         callbacks.onCursorGestureStateChanged(true)
                         handleCursorDragMove(entry, x)
                         continue
+                    }
+
+                    val hovered = findKeyAt(x, y)
+                    if (swipeTypingEnabled &&
+                        pointers.size() == 1 &&
+                        !entry.committed &&
+                        !entry.longPressTriggered &&
+                        isGlideEligibleKey(entry.originKey)
+                    ) {
+                        val dx = x - entry.originDownX
+                        val dy = y - entry.originDownY
+                        val glideTriggerPx = (cursorActivationSlopPx * 2.2f).coerceAtLeast(20f)
+                        val movedToNewKey = hovered != null && hovered.spec.id != entry.originKey?.spec?.id
+                        val movedFarEnough = (dx * dx + dy * dy) >= glideTriggerPx * glideTriggerPx
+                        if (movedToNewKey || movedFarEnough) {
+                            cancelTimers()
+                            entry.isGlideDragging = true
+                            entry.committed = true
+                            entry.key = hovered ?: entry.originKey
+                            callbacks.onPopupDismiss()
+                            callbacks.onSwipeGlideStart(entry.originKey!!, entry.originDownX, entry.originDownY)
+                            callbacks.onSwipeGlideMove(hovered, x, y)
+                            continue
+                        }
                     }
 
                     if (swipeNumbersEnabled &&
@@ -145,7 +192,6 @@ class TouchHandler(
                     }
 
                     if (entry.committed || entry.longPressTriggered) continue
-                    val hovered = findKeyAt(x, y)
                     if (hovered?.spec?.id != entry.key?.spec?.id) {
                         cancelTimers()
                         entry.key = hovered
@@ -170,6 +216,9 @@ class TouchHandler(
                 if (entry != null) {
                     val key = entry.key
                     when {
+                        entry.isGlideDragging -> {
+                            callbacks.onSwipeGlideEnd(cancelled = false)
+                        }
                         entry.isCursorDragging -> {
                             callbacks.onCursorGestureStateChanged(false)
                         }
@@ -197,10 +246,16 @@ class TouchHandler(
     fun reset() {
         cancelTimers()
         var hadCursorDrag = false
+        var hadGlideDrag = false
         for (i in 0 until pointers.size()) {
-            if (pointers.valueAt(i).isCursorDragging) hadCursorDrag = true
+            val entry = pointers.valueAt(i)
+            if (entry.isCursorDragging) hadCursorDrag = true
+            if (entry.isGlideDragging) hadGlideDrag = true
         }
         pointers.clear()
+        if (hadGlideDrag) {
+            callbacks.onSwipeGlideEnd(cancelled = true)
+        }
         if (hadCursorDrag) {
             callbacks.onCursorGestureStateChanged(false)
         }

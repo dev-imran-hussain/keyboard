@@ -528,11 +528,12 @@ data class LocalGifItem(
 )
 
 data class TypingPreferences(
-    val showNumberRow: Boolean = true,
+    val showNumberRow: Boolean = false,
     val keySizeScale: Float = 1.10f,
-    val keyboardHeightScale: Float = 1.08f,
-    val keyGapScale: Float = 1.0f,
-    val keyPopupSizeScale: Float = 1.15f,
+    val keyboardHeightScale: Float = 0.90f,
+    val keyGapScale: Float = 1.00f,
+    val keyPopupSizeScale: Float = 1.00f,
+    val keyboardBottomPaddingDp: Float = 5.0f,
     val hapticEnabled: Boolean = true,
     val hapticIntensity: Float = 0.6f,
     val soundEnabled: Boolean = false,
@@ -540,6 +541,7 @@ data class TypingPreferences(
     val longPressDelayMs: Long = 350L,
     val backspaceRepeatIntervalMs: Long = 55L,
     val showKeyPreviewPopup: Boolean = true,
+    val swipeTypingEnabled: Boolean = true,
     val swipeRightForNumbers: Boolean = true
 )
 
@@ -557,9 +559,13 @@ data class ToolbarPreferences(
     val showEmojiStrip: Boolean = true,
     val activeFontStyle: StylishFontStyle = StylishFontStyle.STANDARD,
     val defaultEmojiSkinTone: EmojiSkinTone = EmojiSkinTone.DEFAULT,
-    val emojiSizeScale: Float = 1.15f,
-    val toolbarSizeScale: Float = 1.0f,
-    val toolbarGradientEnabled: Boolean = true
+    val emojiSizeScale: Float = 1.00f,
+    val toolbarSizeScale: Float = 0.95f,
+    val toolbarItemScale: Float = 1.30f,
+    val suggestionSizeScale: Float = 1.20f,
+    val toolbarGradientEnabled: Boolean = true,
+    val toolbarGradientStartColor: Int? = null,
+    val toolbarGradientEndColor: Int? = null
 )
 
 data class AppearancePreferences(

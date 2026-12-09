@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
@@ -64,6 +66,14 @@ class KeyboardView(
 
     private var rgbAnimator: ValueAnimator? = null
     private var lastRgbFrameMs: Long = 0L
+    private val glideTrailPoints = ArrayList<Pair<Float, Float>>(96)
+    private val glideTrailPath = Path()
+    private val glideTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 5.5f * density
+    }
 
     init {
         isFocusable = false
@@ -78,6 +88,7 @@ class KeyboardView(
     ) {
         themeTokens = tokens
         rgbAllowed = rgbAnimationsEnabled
+        glideTrailPaint.color = (tokens.accentColor and 0x00FFFFFF) or (0xCC shl 24)
         renderer.applyTheme(tokens, backgroundBitmap, typeface)
         popupController.applyTheme(tokens, typeface)
         updateRgbAnimationState()
@@ -85,6 +96,8 @@ class KeyboardView(
     }
 
     fun updateState(newState: KeyboardState) {
+        val rowCountModeChanged =
+            typingPrefs.showNumberRow && (newState.keyboardMode == KeyboardMode.ALPHA) != (state.keyboardMode == KeyboardMode.ALPHA)
         val layoutChanged = newState.keyboardMode != lastLayoutMode ||
             newState.editorAction != lastEditorAction ||
             newState.activeLanguage != lastLanguage ||
@@ -92,6 +105,14 @@ class KeyboardView(
         val visibilityChanged = newState.isInputViewVisible != state.isInputViewVisible ||
             newState.isGamingMode != state.isGamingMode
         state = newState
+        touchHandler.updateSwipeTyping(
+            typingPrefs.swipeTypingEnabled &&
+                state.keyboardMode == KeyboardMode.ALPHA &&
+                !state.isPasswordField
+        )
+        if (rowCountModeChanged) {
+            requestLayout()
+        }
         if (layoutChanged && width > 0 && height > 0) {
             recomputeLayout(width, height)
         }
@@ -121,6 +142,11 @@ class KeyboardView(
         val stepPx = (14f * density / advanced.cursorGestureSensitivity.coerceIn(0.5f, 2.0f))
         touchHandler.updateCursorGesture(advanced.cursorGestureEnabled, stepPx)
         touchHandler.updateSwipeForNumbers(prefs.swipeRightForNumbers, 56f * density)
+        touchHandler.updateSwipeTyping(
+            prefs.swipeTypingEnabled &&
+                state.keyboardMode == KeyboardMode.ALPHA &&
+                !state.isPasswordField
+        )
 
         if (gamingAnimChanged) {
             updateRgbAnimationState()
@@ -184,10 +210,11 @@ class KeyboardView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val showNumRowNow = typingPrefs.showNumberRow && state.keyboardMode == KeyboardMode.ALPHA
         val baseRowCountHeight = when {
-            isLandscape && typingPrefs.showNumberRow -> 216f
+            isLandscape && showNumRowNow -> 216f
             isLandscape -> 182f
-            typingPrefs.showNumberRow -> 292f
+            showNumRowNow -> 292f
             else -> 244f
         }
         val floatingScale = if (state.formFactor == LayoutFormFactor.FLOATING) 0.86f else 1.0f
@@ -208,9 +235,80 @@ class KeyboardView(
         }
     }
 
+    fun startGlideTrail(x: Float, y: Float) {
+        glideTrailPoints.clear()
+        glideTrailPoints.add(x to y)
+        invalidate()
+    }
+
+    fun appendGlideTrail(x: Float, y: Float) {
+        val last = glideTrailPoints.lastOrNull()
+        if (last == null || (x - last.first) * (x - last.first) + (y - last.second) * (y - last.second) >= 16f) {
+            if (glideTrailPoints.size >= 160) {
+                glideTrailPoints.removeAt(0)
+            }
+            glideTrailPoints.add(x to y)
+            invalidate()
+        }
+    }
+
+    fun clearGlideTrail() {
+        if (glideTrailPoints.isNotEmpty()) {
+            glideTrailPoints.clear()
+            invalidate()
+        }
+    }
+
+    fun getLetterKeyCenters(): Map<Char, Pair<Float, Float>> {
+        if (positionedRows.isEmpty()) return emptyMap()
+        val centers = HashMap<Char, Pair<Float, Float>>(32)
+        for (row in positionedRows) {
+            for (pk in row) {
+                val label = pk.spec.primaryLabel
+                if (pk.spec.type == com.mykeyboard.core.model.KeyType.CHARACTER &&
+                    label.length == 1 &&
+                    label[0].isLetter()
+                ) {
+                    centers[label[0].lowercaseChar()] = pk.rect.centerX() to pk.rect.centerY()
+                }
+            }
+        }
+        return centers
+    }
+
+    fun getAverageKeyWidthPx(): Float {
+        var total = 0f
+        var count = 0
+        for (row in positionedRows) {
+            for (pk in row) {
+                if (pk.spec.type == com.mykeyboard.core.model.KeyType.CHARACTER) {
+                    total += pk.rect.width()
+                    count++
+                }
+            }
+        }
+        return if (count > 0) total / count else 42f * density
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         renderer.draw(canvas, positionedRows, state, pressedKeyIds)
+        drawGlideTrail(canvas)
+    }
+
+    private fun drawGlideTrail(canvas: Canvas) {
+        if (glideTrailPoints.size < 2) return
+        glideTrailPath.reset()
+        val first = glideTrailPoints[0]
+        glideTrailPath.moveTo(first.first, first.second)
+        for (i in 1 until glideTrailPoints.size) {
+            val prev = glideTrailPoints[i - 1]
+            val cur = glideTrailPoints[i]
+            glideTrailPath.quadTo(prev.first, prev.second, (prev.first + cur.first) * 0.5f, (prev.second + cur.second) * 0.5f)
+        }
+        val last = glideTrailPoints.last()
+        glideTrailPath.lineTo(last.first, last.second)
+        canvas.drawPath(glideTrailPath, glideTrailPaint)
     }
 
     @SuppressLint("ClickableViewAccessibility")

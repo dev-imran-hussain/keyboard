@@ -10,6 +10,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.MotionEvent
@@ -32,12 +35,12 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Dual-strip Canvas toolbar matching the user's reference screenshots:
- * - Row 1 (42dp): Hub icon (⊞) + User-Customizable horizontally-scrollable Tool Strip
- *   (or live Suggestions / Handwriting candidates, OR inline horizontally-scrollable
- *   feature strip such as Stylish Fonts with ← close button), animated with a
- *   left-and-right outward expanding gradient wave when a tool is tapped.
- * - Row 2 (36dp): Horizontally-scrollable Most Recent & Quick Emoji strip (+ ••• button).
+ * Dual-strip Canvas toolbar:
+ * - Row 1: Hub icon (⊞ / ←) + scrollable Tool Strip / Suggestions / Expanded strip (Fonts, Themes, etc.)
+ *   with smooth strip switch transition and non-interruptible gradient wave ripple on tap.
+ * - Row 2: 2-page swipeable Recent Emoji & Number Row strip:
+ *     - Page 1: Most recent / quick emojis with 4-second debounced sequence reorder after tap.
+ *     - Page 2: Number row (1..0) integrated directly into the top second bar.
  */
 @SuppressLint("ViewConstructor")
 class ToolbarSuggestionView(
@@ -54,6 +57,7 @@ class ToolbarSuggestionView(
     private val onDismissSuggestionsClick: () -> Unit,
     private val onSuggestionClick: (SuggestionChip) -> Unit,
     private val onQuickEmojiClick: (String) -> Unit = {},
+    private val onQuickNumberClick: (String) -> Unit = {},
     private val onSelectStylishFont: (StylishFontStyle) -> Unit = {},
     private val onSetFormFactor: (LayoutFormFactor) -> Unit = {},
     private val onToggleGamingMode: (Boolean) -> Unit = {},
@@ -106,6 +110,11 @@ class ToolbarSuggestionView(
         textAlign = Paint.Align.CENTER
         textSize = 20f * density
     }
+    private val numberTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        textSize = 14.5f * density
+    }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val vectorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -127,30 +136,44 @@ class ToolbarSuggestionView(
     )
 
     private var toolbarScale = 1.0f
+    private var itemScale = 1.0f
+    private var suggestionScale = 1.0f
     private var row1HeightPx = 48f * density
     private var row2HeightPx = 40f * density
 
     private val hubRect = RectF()
     private val micRightRect = RectF()
     private val dismissRect = RectF()
-    private val emojiMoreRect = RectF()
+    private val row2PageToggleRect = RectF()
     private val voiceBannerRect = RectF()
 
     private val row1ScrollItems = ArrayList<StripItem>()
     private val suggestionItems = ArrayList<Pair<RectF, SuggestionChip>>()
     private val row2EmojiItems = ArrayList<Pair<RectF, String>>()
+    private val row2NumberItems = ArrayList<Pair<RectF, String>>()
 
     private var row1ScrollOffset = 0f
     private var row1MaxScroll = 0f
-    private var row2ScrollOffset = 0f
-    private var row2MaxScroll = 0f
+    private var savedMainToolsScrollOffset = 0f
+
+    // Row 2 2-page pager state (0f = Recent Emojis, 1f = Number Row)
+    private var row2Page = 0
+    private var row2PageFraction = 0f
+    private var row2PageAnimator: ValueAnimator? = null
+    private var row2ContentWidth = 1f
+
+    // 4-second delayed sequence update for Page 1 recent emojis
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var displayedRecentEmojis: List<String> = emptyList()
+    private var pendingRecentEmojis: List<String> = emptyList()
+    private var freezeRecentOrderUntilMs: Long = 0L
+    private var recentReorderRunnable: Runnable? = null
 
     private var expandedTool: ToolbarTool? = null
     private var inlineEditMode: Boolean = false
     private var toolbarPrefs: ToolbarPreferences = ToolbarPreferences()
     private var advancedPrefs: AdvancedModePreferences = AdvancedModePreferences()
     private var suggestions: List<SuggestionChip> = emptyList()
-    private var recentEmojis: List<String> = emptyList()
     private var snippets: List<SnippetItem> = emptyList()
     private var activeLanguage: LanguageId = LanguageId.ENGLISH
     private var activePanel: PanelMode = PanelMode.NONE
@@ -161,18 +184,23 @@ class ToolbarSuggestionView(
     private var isGamingMode: Boolean = false
     private var lastShowRow2: Boolean = true
 
+    // Smooth mode transition animation for Row 1
+    private var lastStripModeKey: String = "TOOLS"
+    private var stripSwitchAnimator: ValueAnimator? = null
+    private var stripAnimProgress: Float = 1f
+
     // Gradient wave animation state
     private var waveAnimator: ValueAnimator? = null
     private var waveProgress: Float = 0f
     private var waveOriginX: Float = 0f
     private var waveActive: Boolean = false
 
-    // Touch scroll tracking
+    // Touch tracking
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var lastDragX = 0f
     private var isDragging = false
-    private var activeTouchRow = 0 // 1 = top row, 2 = emoji row
+    private var activeTouchRow = 0 // 1 = top row, 2 = emoji/number row
 
     init {
         isFocusable = false
@@ -184,17 +212,19 @@ class ToolbarSuggestionView(
         theme = newTheme
         pillBgPaint.color = newTheme.functionalKeyBackgroundColor
         primaryPillBgPaint.color = (newTheme.accentColor and 0x00FFFFFF) or (0x4D shl 24)
-        activeHighlightPaint.color = (newTheme.accentColor and 0x00FFFFFF) or (0x40 shl 24)
+        activeHighlightPaint.color = (newTheme.accentColor and 0x00FFFFFF) or (0x44 shl 24)
         outlinePaint.color = (newTheme.functionalKeyTextColor and 0x00FFFFFF) or (0x44 shl 24)
         underlinePaint.color = newTheme.accentColor
         subtleDividerPaint.color = (newTheme.functionalKeyTextColor and 0x00FFFFFF) or (0x24 shl 24)
         textPaint.color = newTheme.keyTextColor
         suggestionTextPaint.color = newTheme.keyTextColor
+        numberTextPaint.color = newTheme.keyTextColor
         dotPaint.color = newTheme.functionalKeyTextColor
 
         val tf = customTypeface ?: Typeface.DEFAULT
         textPaint.typeface = Typeface.create(tf, Typeface.BOLD)
         suggestionTextPaint.typeface = tf
+        numberTextPaint.typeface = Typeface.create(tf, Typeface.BOLD)
         bgGradientShader = null
         lastGradientKey = ""
         invalidate()
@@ -211,7 +241,7 @@ class ToolbarSuggestionView(
         gamingModeActive: Boolean = false,
         newToolbarPrefs: ToolbarPreferences = toolbarPrefs,
         newAdvancedPrefs: AdvancedModePreferences = advancedPrefs,
-        newRecentEmojis: List<String> = recentEmojis,
+        newRecentEmojis: List<String> = pendingRecentEmojis,
         newSnippets: List<SnippetItem> = snippets
     ) {
         activeLanguage = newLanguage
@@ -224,36 +254,87 @@ class ToolbarSuggestionView(
         isGamingMode = gamingModeActive
         toolbarPrefs = newToolbarPrefs
         advancedPrefs = newAdvancedPrefs
-        recentEmojis = newRecentEmojis
         snippets = newSnippets
-        val prevToolbarScale = toolbarScale
-        toolbarScale = newToolbarPrefs.toolbarSizeScale.coerceIn(0.85f, 1.45f)
-        val scaleChanged = prevToolbarScale != toolbarScale
 
-        row1HeightPx = 48f * density * toolbarScale
-        row2HeightPx = 40f * density * (0.85f + 0.15f * toolbarScale)
-        textPaint.textSize = 13f * density * toolbarScale.coerceIn(0.88f, 1.32f)
-        suggestionTextPaint.textSize = 14.5f * density * toolbarScale.coerceIn(0.88f, 1.32f)
-        emojiTextPaint.textSize = 21f * density * newToolbarPrefs.emojiSizeScale.coerceIn(0.90f, 1.35f) *
-            (0.88f + 0.12f * toolbarScale)
-
-        if (isPasswordField || suggestions.isNotEmpty() || newPanelMode != PanelMode.NONE) {
-            if (suggestions.isNotEmpty()) {
-                expandedTool = null
-                inlineEditMode = false
-            } else if (isPasswordField) {
-                expandedTool = null
-                inlineEditMode = false
-            }
+        pendingRecentEmojis = newRecentEmojis
+        val nowMs = SystemClock.uptimeMillis()
+        if (displayedRecentEmojis.isEmpty() || nowMs >= freezeRecentOrderUntilMs) {
+            displayedRecentEmojis = newRecentEmojis
         }
 
+        val prevToolbarScale = toolbarScale
+        val prevItemScale = itemScale
+        val prevSuggestionScale = suggestionScale
+
+        toolbarScale = newToolbarPrefs.toolbarSizeScale.coerceIn(0.85f, 1.45f)
+        itemScale = newToolbarPrefs.toolbarItemScale.coerceIn(0.80f, 1.45f)
+        suggestionScale = newToolbarPrefs.suggestionSizeScale.coerceIn(0.80f, 1.55f)
+
+        val scaleChanged = prevToolbarScale != toolbarScale ||
+            prevItemScale != itemScale ||
+            prevSuggestionScale != suggestionScale
+
+        row1HeightPx = 48f * density * toolbarScale
+        row2HeightPx = 42f * density * (0.85f + 0.15f * toolbarScale)
+        textPaint.textSize = 13f * density * itemScale.coerceIn(0.82f, 1.40f)
+        suggestionTextPaint.textSize = 14.5f * density * suggestionScale
+        emojiTextPaint.textSize = 21.8f * density * newToolbarPrefs.emojiSizeScale.coerceIn(0.85f, 1.60f) *
+            (0.90f + 0.10f * toolbarScale)
+        numberTextPaint.textSize = 14.5f * density * itemScale.coerceIn(0.85f, 1.38f)
+
+        if (isPasswordField || suggestions.isNotEmpty()) {
+            expandedTool = null
+            inlineEditMode = false
+        }
+
+        checkAndAnimateModeChange()
+
         val showRow2 = shouldShowEmojiRow()
-        if (showRow2 != lastShowRow2 || scaleChanged) {
+        if (showRow2 != lastShowRow2 || prevToolbarScale != toolbarScale) {
             lastShowRow2 = showRow2
             requestLayout()
         }
         recomputeRects()
         invalidate()
+    }
+
+    private fun computeStripModeKey(): String {
+        return when {
+            isVoiceListening -> "VOICE"
+            suggestions.isNotEmpty() -> "SUGGESTIONS"
+            inlineEditMode -> "EDIT"
+            expandedTool != null -> "EXPANDED_${expandedTool?.name}"
+            else -> "TOOLS"
+        }
+    }
+
+    private fun checkAndAnimateModeChange() {
+        val nextKey = computeStripModeKey()
+        if (nextKey == lastStripModeKey) return
+        val prevKey = lastStripModeKey
+        lastStripModeKey = nextKey
+        if (width <= 0) {
+            stripAnimProgress = 1f
+            return
+        }
+        // Only smooth fade/slide when switching strips; selecting inside same strip stays locked
+        if (prevKey != nextKey) {
+            triggerStripSwitchAnimation()
+        }
+    }
+
+    private fun triggerStripSwitchAnimation() {
+        stripSwitchAnimator?.cancel()
+        stripAnimProgress = 0f
+        stripSwitchAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 170L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                stripAnimProgress = (anim.animatedValue as Float).coerceIn(0f, 1f)
+                invalidate()
+            }
+            start()
+        }
     }
 
     private fun shouldShowEmojiRow(): Boolean {
@@ -279,6 +360,9 @@ class ToolbarSuggestionView(
 
     override fun onDetachedFromWindow() {
         waveAnimator?.cancel()
+        stripSwitchAnimator?.cancel()
+        row2PageAnimator?.cancel()
+        recentReorderRunnable?.let { mainHandler.removeCallbacks(it) }
         super.onDetachedFromWindow()
     }
 
@@ -286,7 +370,6 @@ class ToolbarSuggestionView(
         super.onDraw(canvas)
         drawToolbarBackground(canvas)
 
-        // Row 1 Gradient Ripple Wave (radiates left and right from tapped button!)
         if (waveActive && width > 0) {
             drawGradientWave(canvas)
         }
@@ -295,45 +378,65 @@ class ToolbarSuggestionView(
 
         if (shouldShowEmojiRow()) {
             canvas.drawLine(8f * density, row1HeightPx, width - 8f * density, row1HeightPx, subtleDividerPaint)
-            drawRow2EmojiStrip(canvas)
+            drawRow2PagedStrip(canvas)
         }
         canvas.drawLine(0f, height - 1f, width.toFloat(), height - 1f, subtleDividerPaint)
     }
 
     private fun drawToolbarBackground(canvas: Canvas) {
+        val customStart = toolbarPrefs.toolbarGradientStartColor
+        val customEnd = toolbarPrefs.toolbarGradientEndColor
+        val hasCustomGradient = customStart != null || customEnd != null
         val useThemeGradient = theme.type == ThemeType.GRADIENT
-        val useToolbarGradient = useThemeGradient || toolbarPrefs.toolbarGradientEnabled
+        val useToolbarGradient = useThemeGradient || toolbarPrefs.toolbarGradientEnabled || hasCustomGradient
         if (!useToolbarGradient || width <= 0 || height <= 0) {
             canvas.drawColor(theme.backgroundColor)
             return
         }
-        val key = "${width}x${height}_${theme.themeId}_${theme.type}_${theme.backgroundColor}_${theme.backgroundSecondaryColor}_${theme.accentColor}_$useToolbarGradient"
+        val key = "${width}x${height}_${theme.themeId}_${theme.type}_${theme.backgroundColor}_${theme.backgroundSecondaryColor}_${theme.accentColor}_${customStart}_${customEnd}_$useToolbarGradient"
         if (bgGradientShader == null || lastGradientKey != key) {
             lastGradientKey = key
-            bgGradientShader = if (useThemeGradient) {
-                val mid = blendArgb(theme.backgroundColor, theme.backgroundSecondaryColor, 0.55f)
-                LinearGradient(
-                    0f,
-                    0f,
-                    width.toFloat(),
-                    height.toFloat(),
-                    intArrayOf(theme.backgroundColor, mid, theme.backgroundSecondaryColor),
-                    floatArrayOf(0f, 0.52f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            } else {
-                val left = blendArgb(theme.backgroundColor, theme.accentColor, 0.14f)
-                val center = blendArgb(theme.backgroundColor, theme.functionalKeyBackgroundColor, 0.45f)
-                val right = blendArgb(theme.backgroundColor, theme.accentColor, 0.24f)
-                LinearGradient(
-                    0f,
-                    0f,
-                    width.toFloat(),
-                    height.toFloat(),
-                    intArrayOf(left, center, right),
-                    floatArrayOf(0f, 0.48f, 1f),
-                    Shader.TileMode.CLAMP
-                )
+            bgGradientShader = when {
+                hasCustomGradient -> {
+                    val start = customStart ?: theme.backgroundColor
+                    val end = customEnd ?: theme.backgroundSecondaryColor
+                    val mid = blendArgb(start, end, 0.50f)
+                    LinearGradient(
+                        0f,
+                        0f,
+                        width.toFloat(),
+                        height.toFloat(),
+                        intArrayOf(start, mid, end),
+                        floatArrayOf(0f, 0.50f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                useThemeGradient -> {
+                    val mid = blendArgb(theme.backgroundColor, theme.backgroundSecondaryColor, 0.55f)
+                    LinearGradient(
+                        0f,
+                        0f,
+                        width.toFloat(),
+                        height.toFloat(),
+                        intArrayOf(theme.backgroundColor, mid, theme.backgroundSecondaryColor),
+                        floatArrayOf(0f, 0.52f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                else -> {
+                    val left = blendArgb(theme.backgroundColor, theme.accentColor, 0.14f)
+                    val center = blendArgb(theme.backgroundColor, theme.functionalKeyBackgroundColor, 0.45f)
+                    val right = blendArgb(theme.backgroundColor, theme.accentColor, 0.24f)
+                    LinearGradient(
+                        0f,
+                        0f,
+                        width.toFloat(),
+                        height.toFloat(),
+                        intArrayOf(left, center, right),
+                        floatArrayOf(0f, 0.48f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
             }
         }
         bgGradientPaint.shader = bgGradientShader
@@ -351,24 +454,25 @@ class ToolbarSuggestionView(
     }
 
     private fun drawGradientWave(canvas: Canvas) {
-        val halfSpan = (width.toFloat() * 0.95f) * waveProgress.coerceIn(0.05f, 1f)
+        val p = waveProgress.coerceIn(0f, 1f)
+        val halfSpan = (width.toFloat() * 0.92f) * (0.12f + 0.88f * p)
         val leftX = waveOriginX - halfSpan
         val rightX = waveOriginX + halfSpan
-        val alpha = ((1f - waveProgress) * 165).toInt().coerceIn(0, 180)
-        val c1 = (theme.accentColor and 0x00FFFFFF) or (alpha shl 24)
+        val alpha = ((1f - p) * 200).toInt().coerceIn(0, 210)
+        val cCenter = (theme.accentColor and 0x00FFFFFF) or (alpha shl 24)
         val secondaryTint = if (theme.type == ThemeType.GRADIENT) {
-            blendArgb(theme.accentColor, theme.backgroundSecondaryColor, 0.35f)
+            blendArgb(theme.accentColor, theme.backgroundSecondaryColor, 0.40f)
         } else {
             blendArgb(theme.accentColor, theme.keyTextColor, 0.25f)
         }
-        val c2 = (secondaryTint and 0x00FFFFFF) or ((alpha * 3 / 4) shl 24)
+        val cEdge = (secondaryTint and 0x00FFFFFF) or ((alpha * 3 / 5) shl 24)
         wavePaint.shader = LinearGradient(
             leftX,
             0f,
             rightX,
             0f,
-            intArrayOf(Color.TRANSPARENT, c2, c1, c2, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f),
+            intArrayOf(Color.TRANSPARENT, cEdge, cCenter, cEdge, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.24f, 0.50f, 0.76f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.save()
@@ -417,9 +521,12 @@ class ToolbarSuggestionView(
         val clipRight = if (!rightButtonRect.isEmpty) rightButtonRect.left - 4f * density else width - 6f * density
         if (clipRight <= clipLeft) return
 
+        val animAlpha = (stripAnimProgress * 255f).roundToInt().coerceIn(40, 255)
+        val animSlideX = (1f - stripAnimProgress) * 10f * density
+
         canvas.save()
         canvas.clipRect(clipLeft, 0f, clipRight, row1HeightPx)
-        canvas.translate(-row1ScrollOffset, 0f)
+        canvas.translate(-row1ScrollOffset + animSlideX, 0f)
 
         if (suggestionItems.isNotEmpty()) {
             val sBaseline = -(suggestionTextPaint.ascent() + suggestionTextPaint.descent()) / 2f
@@ -433,6 +540,7 @@ class ToolbarSuggestionView(
                     suggestionTextPaint.typeface = Typeface.DEFAULT
                     suggestionTextPaint.color = theme.keyTextColor
                 }
+                suggestionTextPaint.alpha = animAlpha
                 val label = TextUtils.ellipsize(
                     chip.text,
                     suggestionTextPaint,
@@ -451,8 +559,11 @@ class ToolbarSuggestionView(
                     )
                 }
             }
+            suggestionTextPaint.alpha = 255
             suggestionTextPaint.color = theme.keyTextColor
         } else {
+            val prevTextAlpha = textPaint.alpha
+            textPaint.alpha = animAlpha
             for (i in row1ScrollItems.indices) {
                 val item = row1ScrollItems[i]
                 if (item.underlineActive) {
@@ -481,33 +592,72 @@ class ToolbarSuggestionView(
                     canvas.drawText(item.label, item.rect.centerX(), item.rect.centerY() + tBaseline, textPaint)
                 }
             }
+            textPaint.alpha = prevTextAlpha
         }
         canvas.restore()
     }
 
-    private fun drawRow2EmojiStrip(canvas: Canvas) {
+    private fun drawRow2PagedStrip(canvas: Canvas) {
         val eBaseline = -(emojiTextPaint.ascent() + emojiTextPaint.descent()) / 2f
+        val nBaseline = -(numberTextPaint.ascent() + numberTextPaint.descent()) / 2f
         val tBaseline = -(textPaint.ascent() + textPaint.descent()) / 2f
 
-        val clipRight = if (!emojiMoreRect.isEmpty) emojiMoreRect.left - 4f * density else width.toFloat()
+        val clipLeft = 4f * density
+        val clipRight = if (!row2PageToggleRect.isEmpty) {
+            row2PageToggleRect.left - 4f * density
+        } else {
+            width.toFloat()
+        }
+        val pageShiftPx = row2PageFraction * row2ContentWidth
+
         canvas.save()
-        canvas.clipRect(4f * density, row1HeightPx, clipRight, height.toFloat())
-        canvas.translate(-row2ScrollOffset, 0f)
-        for (i in row2EmojiItems.indices) {
-            val (rect, emoji) = row2EmojiItems[i]
-            canvas.drawText(emoji, rect.centerX(), rect.centerY() + eBaseline, emojiTextPaint)
+        canvas.clipRect(clipLeft, row1HeightPx, clipRight, height.toFloat())
+        canvas.translate(-pageShiftPx, 0f)
+
+        // Page 1: Recent & quick emojis
+        if (row2PageFraction < 0.99f) {
+            for (i in row2EmojiItems.indices) {
+                val (rect, emoji) = row2EmojiItems[i]
+                canvas.drawText(emoji, rect.centerX(), rect.centerY() + eBaseline, emojiTextPaint)
+            }
+        }
+
+        // Page 2: Number row (1..0) translated right by +row2ContentWidth
+        if (row2PageFraction > 0.01f) {
+            for (i in row2NumberItems.indices) {
+                val (rect, digit) = row2NumberItems[i]
+                val shiftedLeft = rect.left + row2ContentWidth
+                val shiftedRight = rect.right + row2ContentWidth
+                vectorRect.set(shiftedLeft, rect.top, shiftedRight, rect.bottom)
+                canvas.drawRoundRect(vectorRect, 10f * density, 10f * density, pillBgPaint)
+                canvas.drawText(digit, vectorRect.centerX(), rect.centerY() + nBaseline, numberTextPaint)
+            }
         }
         canvas.restore()
 
-        if (!emojiMoreRect.isEmpty) {
-            canvas.drawRoundRect(emojiMoreRect, 10f * density, 10f * density, pillBgPaint)
-            canvas.drawText("•••", emojiMoreRect.centerX(), emojiMoreRect.centerY() + tBaseline, textPaint)
+        // Page toggle pill ("123" when on emojis -> switches to numbers; "😊" when on numbers -> switches to emojis)
+        if (!row2PageToggleRect.isEmpty) {
+            canvas.drawRoundRect(
+                row2PageToggleRect,
+                10f * density,
+                10f * density,
+                if (row2Page == 1) primaryPillBgPaint else pillBgPaint
+            )
+            val toggleLabel = if (row2Page == 1) "😊" else "123"
+            canvas.drawText(toggleLabel, row2PageToggleRect.centerX(), row2PageToggleRect.centerY() + tBaseline, textPaint)
+
+            // Tiny 2-dot page indicator below toggle icon/edge
+            val cyDot = row2PageToggleRect.bottom - 3f * density
+            dotPaint.color = if (row2Page == 0) theme.accentColor else subtleDividerPaint.color
+            canvas.drawCircle(row2PageToggleRect.centerX() - 3.5f * density, cyDot, 1.6f * density, dotPaint)
+            dotPaint.color = if (row2Page == 1) theme.accentColor else subtleDividerPaint.color
+            canvas.drawCircle(row2PageToggleRect.centerX() + 3.5f * density, cyDot, 1.6f * density, dotPaint)
         }
     }
 
     private fun drawFourDotHubIcon(canvas: Canvas, cx: Float, cy: Float, active: Boolean) {
         dotPaint.color = if (active) theme.accentColor else theme.functionalKeyTextColor
-        val s = toolbarScale.coerceIn(0.85f, 1.32f)
+        val s = itemScale.coerceIn(0.82f, 1.32f)
         val box = 4.5f * density * s
         val gap = 2.8f * density * s
         val r = 1.6f * density * s
@@ -524,7 +674,7 @@ class ToolbarSuggestionView(
 
     private fun drawBackArrowIcon(canvas: Canvas, cx: Float, cy: Float, color: Int) {
         vectorStrokePaint.color = color
-        val s = 6.5f * density * toolbarScale.coerceIn(0.85f, 1.32f)
+        val s = 6.5f * density * itemScale.coerceIn(0.82f, 1.32f)
         canvas.drawLine(cx - s, cy, cx + s, cy, vectorStrokePaint)
         vectorPath.reset()
         vectorPath.moveTo(cx - s * 0.25f, cy - s * 0.68f)
@@ -535,14 +685,14 @@ class ToolbarSuggestionView(
 
     private fun drawCloseIcon(canvas: Canvas, cx: Float, cy: Float, color: Int) {
         vectorStrokePaint.color = color
-        val s = 5.2f * density * toolbarScale.coerceIn(0.85f, 1.32f)
+        val s = 5.2f * density * itemScale.coerceIn(0.82f, 1.32f)
         canvas.drawLine(cx - s, cy - s, cx + s, cy + s, vectorStrokePaint)
         canvas.drawLine(cx + s, cy - s, cx - s, cy + s, vectorStrokePaint)
     }
 
     private fun drawMicIcon(canvas: Canvas, cx: Float, cy: Float, color: Int) {
         vectorStrokePaint.color = color
-        val sc = toolbarScale.coerceIn(0.85f, 1.32f)
+        val sc = itemScale.coerceIn(0.82f, 1.32f)
         val w = 3.4f * density * sc
         val h = 5.4f * density * sc
         vectorRect.set(cx - w, cy - h - 1.5f * density * sc, cx + w, cy + h * 0.35f)
@@ -557,7 +707,7 @@ class ToolbarSuggestionView(
 
     private fun drawGearIcon(canvas: Canvas, cx: Float, cy: Float, color: Int) {
         vectorStrokePaint.color = color
-        val sc = toolbarScale.coerceIn(0.85f, 1.32f)
+        val sc = itemScale.coerceIn(0.82f, 1.32f)
         val outerR = 6.2f * density * sc
         val toothOuterR = 8.4f * density * sc
         val innerR = 2.6f * density * sc
@@ -578,15 +728,15 @@ class ToolbarSuggestionView(
     }
 
     private fun triggerGradientWave(originXInView: Float) {
-        waveOriginX = originXInView
+        waveOriginX = originXInView.coerceIn(0f, width.toFloat().coerceAtLeast(1f))
         waveActive = true
         waveProgress = 0f
         waveAnimator?.cancel()
         waveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 380L
+            duration = 400L
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
-                waveProgress = anim.animatedValue as Float
+                waveProgress = (anim.animatedValue as Float).coerceIn(0f, 1f)
                 if (waveProgress >= 0.99f) {
                     waveActive = false
                 }
@@ -594,6 +744,42 @@ class ToolbarSuggestionView(
             }
             start()
         }
+    }
+
+    private fun snapRow2ToPage(targetPage: Int) {
+        row2Page = targetPage.coerceIn(0, 1)
+        val start = row2PageFraction
+        val end = row2Page.toFloat()
+        row2PageAnimator?.cancel()
+        if (abs(end - start) < 0.01f) {
+            row2PageFraction = end
+            invalidate()
+            return
+        }
+        row2PageAnimator = ValueAnimator.ofFloat(start, end).apply {
+            duration = 190L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                row2PageFraction = (anim.animatedValue as Float).coerceIn(0f, 1f)
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun scheduleRecentEmojiSequenceRefresh() {
+        freezeRecentOrderUntilMs = SystemClock.uptimeMillis() + RECENT_EMOJI_REORDER_DELAY_MS
+        recentReorderRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            freezeRecentOrderUntilMs = 0L
+            if (pendingRecentEmojis.isNotEmpty() && displayedRecentEmojis != pendingRecentEmojis) {
+                displayedRecentEmojis = pendingRecentEmojis
+                recomputeRects()
+                invalidate()
+            }
+        }
+        recentReorderRunnable = r
+        mainHandler.postDelayed(r, RECENT_EMOJI_REORDER_DELAY_MS)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -608,6 +794,9 @@ class ToolbarSuggestionView(
                 lastDragX = x
                 isDragging = false
                 activeTouchRow = if (y <= row1HeightPx) 1 else 2
+                if (activeTouchRow == 2) {
+                    row2PageAnimator?.cancel()
+                }
                 return true
             }
 
@@ -621,8 +810,9 @@ class ToolbarSuggestionView(
                     if (activeTouchRow == 1 && row1MaxScroll > 0f) {
                         row1ScrollOffset = (row1ScrollOffset + delta).coerceIn(0f, row1MaxScroll)
                         invalidate()
-                    } else if (activeTouchRow == 2 && row2MaxScroll > 0f) {
-                        row2ScrollOffset = (row2ScrollOffset + delta).coerceIn(0f, row2MaxScroll)
+                    } else if (activeTouchRow == 2 && shouldShowEmojiRow()) {
+                        val contentW = row2ContentWidth.coerceAtLeast(1f)
+                        row2PageFraction = (row2Page.toFloat() - dxTotal / contentW).coerceIn(0f, 1f)
                         invalidate()
                     }
                 }
@@ -633,6 +823,16 @@ class ToolbarSuggestionView(
             MotionEvent.ACTION_UP -> {
                 if (isDragging) {
                     isDragging = false
+                    if (activeTouchRow == 2 && shouldShowEmojiRow()) {
+                        val dxTotal = x - touchDownX
+                        val threshold = (row2ContentWidth * 0.16f).coerceAtLeast(28f * density)
+                        val nextPage = when {
+                            dxTotal < -threshold -> 1
+                            dxTotal > threshold -> 0
+                            else -> if (row2PageFraction >= 0.5f) 1 else 0
+                        }
+                        snapRow2ToPage(nextPage)
+                    }
                     return true
                 }
                 handleTap(x, y)
@@ -640,6 +840,9 @@ class ToolbarSuggestionView(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                if (isDragging && activeTouchRow == 2) {
+                    snapRow2ToPage(row2Page)
+                }
                 isDragging = false
                 return true
             }
@@ -658,7 +861,8 @@ class ToolbarSuggestionView(
                 if (inlineEditMode || expandedTool != null) {
                     inlineEditMode = false
                     expandedTool = null
-                    row1ScrollOffset = 0f
+                    row1ScrollOffset = savedMainToolsScrollOffset.coerceIn(0f, row1MaxScroll)
+                    checkAndAnimateModeChange()
                     recomputeRects()
                     invalidate()
                 } else {
@@ -698,16 +902,24 @@ class ToolbarSuggestionView(
                 }
             }
         } else if (shouldShowEmojiRow()) {
-            if (!emojiMoreRect.isEmpty && x >= emojiMoreRect.left - 4f * density) {
-                val next = if (activePanel == PanelMode.EMOJI) PanelMode.NONE else PanelMode.EMOJI
-                onTogglePanelClick(next)
+            if (!row2PageToggleRect.isEmpty && x >= row2PageToggleRect.left - 4f * density) {
+                snapRow2ToPage(if (row2Page == 0) 1 else 0)
                 return
             }
-            val scrolledX = x + row2ScrollOffset
-            for ((rect, emoji) in row2EmojiItems) {
-                if (scrolledX >= rect.left && scrolledX <= rect.right) {
-                    onQuickEmojiClick(emoji)
-                    return
+            if (row2Page == 0) {
+                for ((rect, emoji) in row2EmojiItems) {
+                    if (x >= rect.left && x <= rect.right) {
+                        scheduleRecentEmojiSequenceRefresh()
+                        onQuickEmojiClick(emoji)
+                        return
+                    }
+                }
+            } else {
+                for ((rect, digit) in row2NumberItems) {
+                    if (x >= rect.left && x <= rect.right) {
+                        onQuickNumberClick(digit)
+                        return
+                    }
                 }
             }
         }
@@ -720,8 +932,12 @@ class ToolbarSuggestionView(
             ToolbarTool.THEMES,
             ToolbarTool.AI,
             ToolbarTool.SNIPPETS -> {
+                if (expandedTool == null) {
+                    savedMainToolsScrollOffset = row1ScrollOffset
+                }
                 expandedTool = if (expandedTool == tool) null else tool
-                row1ScrollOffset = 0f
+                row1ScrollOffset = if (expandedTool == null) savedMainToolsScrollOffset else 0f
+                checkAndAnimateModeChange()
                 recomputeRects()
                 invalidate()
             }
@@ -741,11 +957,12 @@ class ToolbarSuggestionView(
         hubRect.setEmpty()
         micRightRect.setEmpty()
         dismissRect.setEmpty()
-        emojiMoreRect.setEmpty()
+        row2PageToggleRect.setEmpty()
         voiceBannerRect.setEmpty()
         row1ScrollItems.clear()
         suggestionItems.clear()
         row2EmojiItems.clear()
+        row2NumberItems.clear()
         if (width <= 0 || height <= 0) return
 
         val padX = 6f * density
@@ -756,7 +973,7 @@ class ToolbarSuggestionView(
             voiceBannerRect.set(padX, top1, width - padX, bot1)
             row1MaxScroll = 0f
         } else {
-            val sideBtnSize = (40f * density * toolbarScale).coerceIn(34f * density, 56f * density)
+            val sideBtnSize = (40f * density * itemScale).coerceIn(32f * density, 56f * density)
             hubRect.set(padX, top1, padX + sideBtnSize, bot1)
 
             val rightRect = RectF(width - padX - sideBtnSize, top1, width - padX, bot1)
@@ -771,7 +988,7 @@ class ToolbarSuggestionView(
             val visibleWidth = (areaEnd - areaStart).coerceAtLeast(1f)
 
             if (suggestions.isNotEmpty()) {
-                val minChipW = 78f * density * toolbarScale.coerceAtMost(1.25f)
+                val minChipW = 78f * density * suggestionScale.coerceAtMost(1.30f)
                 val naturalW = visibleWidth / suggestions.size.coerceAtLeast(1)
                 val chipW = maxOf(minChipW, naturalW)
                 var curX = areaStart
@@ -786,7 +1003,7 @@ class ToolbarSuggestionView(
                 val editSpecs = buildInlineEditItems()
                 for ((label, active, action) in editSpecs) {
                     val textW = textPaint.measureText(label)
-                    val itemW = (textW + 22f * density * toolbarScale).coerceAtLeast(56f * density * toolbarScale)
+                    val itemW = (textW + 22f * density * itemScale).coerceAtLeast(54f * density * itemScale)
                     row1ScrollItems.add(
                         StripItem(
                             rect = RectF(curX, top1 + 1f * density, curX + itemW, bot1 - 1f * density),
@@ -806,7 +1023,7 @@ class ToolbarSuggestionView(
                 val itemSpecs = buildExpandedStripItems(expandedTool!!)
                 for ((label, active, action) in itemSpecs) {
                     val textW = textPaint.measureText(label)
-                    val itemW = (textW + 24f * density * toolbarScale).coerceAtLeast(56f * density * toolbarScale)
+                    val itemW = (textW + 24f * density * itemScale).coerceAtLeast(54f * density * itemScale)
                     row1ScrollItems.add(
                         StripItem(
                             rect = RectF(curX, top1 + 1f * density, curX + itemW, bot1 - 1f * density),
@@ -826,7 +1043,7 @@ class ToolbarSuggestionView(
                 for (tool in tools) {
                     val label = if (tool == ToolbarTool.INCOGNITO && isIncognito) "🕶 ON" else tool.iconLabel
                     val textW = textPaint.measureText(label)
-                    val itemW = (textW + 20f * density * toolbarScale).coerceAtLeast(48f * density * toolbarScale)
+                    val itemW = (textW + 20f * density * itemScale).coerceAtLeast(46f * density * itemScale)
                     val isActive = when (tool) {
                         ToolbarTool.FONTS -> toolbarPrefs.activeFontStyle != StylishFontStyle.STANDARD
                         ToolbarTool.EMOJI -> activePanel == PanelMode.EMOJI
@@ -849,10 +1066,9 @@ class ToolbarSuggestionView(
                     )
                     curX += itemW + 4f * density
                 }
-                // Trailing "+ Edit" shortcut inside custom toolbar
                 val editLabel = "+ Edit"
                 val editTextW = textPaint.measureText(editLabel)
-                val editW = (editTextW + 22f * density * toolbarScale).coerceAtLeast(58f * density * toolbarScale)
+                val editW = (editTextW + 22f * density * itemScale).coerceAtLeast(56f * density * itemScale)
                 row1ScrollItems.add(
                     StripItem(
                         rect = RectF(curX, top1 + 1f * density, curX + editW, bot1 - 1f * density),
@@ -860,9 +1076,11 @@ class ToolbarSuggestionView(
                         active = false,
                         outlinedPill = true,
                         onClick = {
+                            savedMainToolsScrollOffset = row1ScrollOffset
                             inlineEditMode = true
                             expandedTool = null
                             row1ScrollOffset = 0f
+                            checkAndAnimateModeChange()
                             recomputeRects()
                             invalidate()
                         }
@@ -877,25 +1095,38 @@ class ToolbarSuggestionView(
         if (shouldShowEmojiRow()) {
             val top2 = row1HeightPx + 2f * density
             val bot2 = height - 2f * density
-            val moreW = 42f * density
-            emojiMoreRect.set(width - padX - moreW, top2 + 2f * density, width - padX, bot2 - 2f * density)
-
-            val defaults = listOf(
-                "😂", "❤️", "🙏", "🥰", "🤣", "👍", "😭", "😁", "🔥", "😍", "👌", "🌹", "🎉", "💯", "🥳", "✨"
+            val toggleW = (46f * density * itemScale).coerceIn(38f * density, 58f * density)
+            row2PageToggleRect.set(
+                width - padX - toggleW,
+                top2 + 2f * density,
+                width - padX,
+                bot2 - 2f * density
             )
-            val combinedEmojis = (recentEmojis + defaults).distinct().take(18)
-            var curX = padX
-            val cellW = 40f * density
-            for (em in combinedEmojis) {
-                row2EmojiItems.add(RectF(curX, top2, curX + cellW, bot2) to em)
-                curX += cellW
+
+            val contentStart = padX
+            val contentEnd = (row2PageToggleRect.left - 4f * density).coerceAtLeast(contentStart + 40f * density)
+            row2ContentWidth = (contentEnd - contentStart).coerceAtLeast(1f)
+
+            // Page 1: Up to 7 evenly fitted recent emojis so page swipes cleanly
+            val defaults = listOf(
+                "😂", "❤️", "🙏", "🥰", "🤣", "👍", "😭", "😁", "🔥", "😍"
+            )
+            val slotCount = ((row2ContentWidth / (38f * density)).toInt()).coerceIn(5, 8)
+            val combinedEmojis = (displayedRecentEmojis + defaults).distinct().take(slotCount)
+            val emCellW = row2ContentWidth / combinedEmojis.size.coerceAtLeast(1)
+            for (idx in combinedEmojis.indices) {
+                val left = contentStart + idx * emCellW
+                row2EmojiItems.add(RectF(left, top2, left + emCellW, bot2) to combinedEmojis[idx])
             }
-            val visibleEmojiWidth = (emojiMoreRect.left - padX - 4f * density).coerceAtLeast(1f)
-            row2MaxScroll = (curX - padX - visibleEmojiWidth).coerceAtLeast(0f)
-            row2ScrollOffset = row2ScrollOffset.coerceIn(0f, row2MaxScroll)
-        } else {
-            row2MaxScroll = 0f
-            row2ScrollOffset = 0f
+
+            // Page 2: Number row 1..0 fitted evenly across the same content width
+            val digits = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+            val gap = 2.5f * density
+            val numCellW = ((row2ContentWidth - gap * (digits.size - 1)) / digits.size).coerceAtLeast(10f)
+            for (idx in digits.indices) {
+                val left = contentStart + idx * (numCellW + gap)
+                row2NumberItems.add(RectF(left, top2 + 3f * density, left + numCellW, bot2 - 3f * density) to digits[idx])
+            }
         }
     }
 
@@ -905,7 +1136,8 @@ class ToolbarSuggestionView(
             add(
                 Triple("✓ Done", true) {
                     inlineEditMode = false
-                    row1ScrollOffset = 0f
+                    row1ScrollOffset = savedMainToolsScrollOffset.coerceIn(0f, row1MaxScroll)
+                    checkAndAnimateModeChange()
                     recomputeRects()
                     invalidate()
                 }
@@ -914,6 +1146,7 @@ class ToolbarSuggestionView(
                 Triple("Full Editor ↗", false) {
                     inlineEditMode = false
                     row1ScrollOffset = 0f
+                    checkAndAnimateModeChange()
                     onOpenToolbarCustomizeClick()
                 }
             )
@@ -972,5 +1205,9 @@ class ToolbarSuggestionView(
             }
             else -> emptyList()
         }
+    }
+
+    companion object {
+        const val RECENT_EMOJI_REORDER_DELAY_MS = 4000L
     }
 }

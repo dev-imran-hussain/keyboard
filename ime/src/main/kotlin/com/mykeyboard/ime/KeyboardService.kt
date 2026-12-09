@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
@@ -16,6 +17,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -41,6 +43,7 @@ import com.mykeyboard.core.model.LanguageId
 import com.mykeyboard.core.model.LayoutFormFactor
 import com.mykeyboard.core.model.LocalGifItem
 import com.mykeyboard.core.model.PanelMode
+import com.mykeyboard.core.model.ShiftState
 import com.mykeyboard.core.model.StylishFontStyle
 import com.mykeyboard.core.model.SuggestionChip
 import com.mykeyboard.core.model.ThemeConfig
@@ -133,6 +136,17 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     private var cachedBackgroundBitmap: Bitmap? = null
     private var cachedFontKey: String? = null
     private var cachedTypeface: Typeface? = null
+    private var lastAppliedThemeRenderKey: String = ""
+    private var trackedCurrentToken: String = ""
+    private var trackedPrevWord1: String = ""
+    private var trackedPrevWord2: String = ""
+
+    private var glideJob: Job? = null
+    private val activeGlideChars = StringBuilder()
+    private val activeGlidePoints = ArrayList<Pair<Float, Float>>(96)
+    private var glideShiftState: ShiftState = ShiftState.LOWERCASE
+    private var lastSwipedToken: String = ""
+    private var lastSwipedHasTrailingSpace: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -188,6 +202,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             },
             onSuggestionClick = { chip -> applySuggestionChip(chip) },
             onQuickEmojiClick = { emoji -> onInsertEmoji(emoji) },
+            onQuickNumberClick = { digit ->
+                trackedCurrentToken = ""
+                inputController.commitText(digit, 1)
+                evaluateIntelligenceForCursor(stateMachine.state.value.isPasswordField)
+            },
             onSelectStylishFont = { style ->
                 deps.settingsRepository.update { cur ->
                     cur.copy(toolbar = cur.toolbar.copy(activeFontStyle = style))
@@ -446,6 +465,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     stateMachine.setStylishFont(settings.toolbar.activeFontStyle)
                 }
                 applyFormFactorLayout(settings.advanced)
+                applyBottomPadding(settings.typing.keyboardBottomPaddingDp, theme.backgroundColor)
                 (deps.languageEngines[LanguageId.HINGLISH] as? HinglishEngine)?.autoConvertOnSpace =
                     settings.hinglishAutoConvertOnSpace
                 if (stateMachine.state.value.activeLanguage != settings.activeLanguage) {
@@ -615,6 +635,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         clipboardMonitor.destroy()
         stopVoiceListening()
         suggestionJob?.cancel()
+        glideJob?.cancel()
         themeLoadJob?.cancel()
         clipboardLoadJob?.cancel()
         aiAssistantJob?.cancel()
@@ -658,6 +679,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     override fun onKeyCommit(key: PositionedKey) {
+        lastSwipedToken = ""
+        lastSwipedHasTrailingSpace = false
         val currentState = stateMachine.state.value
         val spec = key.spec
 
@@ -696,6 +719,18 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     committed != null -> {
                         if (currentState.composingWord.isNotEmpty() && !currentState.isPasswordField) {
                             commitPendingHinglishBeforeDelimiter(committed)
+                            val trailing = committed.lastOrNull()
+                            if (trailing == ' ' || trailing == '\n') {
+                                pushWordToTrackedHistory(currentState.composingWord)
+                                trackedCurrentToken = ""
+                            } else {
+                                trackedCurrentToken = ""
+                            }
+                            clearComposingState()
+                            evaluateIntelligenceForCursor(
+                                isPasswordField = currentState.isPasswordField,
+                                forceNextWord = true
+                            )
                         } else {
                             val styled = if (!currentState.isPasswordField && currentState.activeLanguage == LanguageId.ENGLISH) {
                                 UnicodeFontStyler.transformText(committed, currentState.activeFontStyle)
@@ -703,9 +738,29 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                                 committed
                             }
                             inputController.commitText(styled, 1)
+                            pendingShortcut = null
+                            if (!currentState.isPasswordField) {
+                                val firstChar = committed.firstOrNull()
+                                if (firstChar != null && isWordTokenChar(firstChar)) {
+                                    trackedCurrentToken += committed
+                                    evaluateIntelligenceForCursor(
+                                        isPasswordField = false,
+                                        forcedToken = trackedCurrentToken
+                                    )
+                                } else {
+                                    if (trackedCurrentToken.isNotEmpty()) {
+                                        pushWordToTrackedHistory(trackedCurrentToken)
+                                        trackedCurrentToken = ""
+                                    }
+                                    evaluateIntelligenceForCursor(
+                                        isPasswordField = false,
+                                        forceNextWord = true
+                                    )
+                                }
+                            } else {
+                                trackedCurrentToken = ""
+                            }
                         }
-                        clearComposingState()
-                        evaluateIntelligenceForCursor(currentState.isPasswordField)
                     }
                 }
 
@@ -738,18 +793,27 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 } else {
                     val autoShortcut = pendingShortcut?.takeIf { !it.requireConfirm && !currentState.isPasswordField }
                     if (autoShortcut != null && tryExpandShortcut(autoShortcut, trailingSpace = true)) {
+                        trackedCurrentToken = ""
                         clearComposingState()
                     } else {
-                        if (learningAllowed && beforeWords.isNotEmpty()) {
+                        val wordToLearn = trackedCurrentToken.ifBlank { beforeWords.lastOrNull().orEmpty() }
+                        if (learningAllowed && wordToLearn.isNotEmpty()) {
                             deps.predictionEngine.recordCommittedWord(
-                                previousWord = beforeWords.dropLast(1).lastOrNull(),
-                                committedWord = beforeWords.last(),
+                                previousWord = trackedPrevWord1.ifBlank { beforeWords.dropLast(1).lastOrNull() },
+                                committedWord = wordToLearn,
                                 language = currentState.activeLanguage
                             )
                         }
+                        if (wordToLearn.isNotEmpty()) {
+                            pushWordToTrackedHistory(wordToLearn)
+                        }
+                        trackedCurrentToken = ""
                         inputController.commitText(" ", 1)
                         pendingShortcut = null
-                        evaluateIntelligenceForCursor(currentState.isPasswordField)
+                        evaluateIntelligenceForCursor(
+                            isPasswordField = currentState.isPasswordField,
+                            forceNextWord = true
+                        )
                     }
                 }
                 stateMachine.onCharacterCommitted(isLetter = false)
@@ -778,15 +842,22 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     clearComposingState()
                 } else if (learningAllowed) {
                     val beforeWords = extractLastTwoWords(inputController.getTextBeforeCursor(64))
-                    if (beforeWords.isNotEmpty()) {
+                    val lastWord = trackedCurrentToken.ifBlank { beforeWords.lastOrNull().orEmpty() }
+                    if (lastWord.isNotEmpty()) {
                         deps.predictionEngine.recordCommittedWord(
-                            previousWord = beforeWords.dropLast(1).lastOrNull(),
-                            committedWord = beforeWords.last(),
+                            previousWord = trackedPrevWord1.ifBlank { beforeWords.dropLast(1).lastOrNull() },
+                            committedWord = lastWord,
                             language = currentState.activeLanguage
                         )
+                        pushWordToTrackedHistory(lastWord)
                     }
                 }
+                trackedCurrentToken = ""
                 inputController.sendEnterKey()
+                evaluateIntelligenceForCursor(
+                    isPasswordField = currentState.isPasswordField,
+                    forceNextWord = true
+                )
             }
 
             KeyType.MODE_SWITCH -> {
@@ -932,6 +1003,143 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             stateMachine.setKeyboardMode(KeyboardMode.ALPHA)
             val typing = deps.settingsRepository.settings.value.typing
             feedbackController.performHaptic(typing.hapticEnabled, typing.hapticIntensity, baseDurationMs = 10L)
+        }
+    }
+
+    override fun onSwipeGlideStart(key: PositionedKey, x: Float, y: Float) {
+        glideJob?.cancel()
+        activeGlideChars.clear()
+        activeGlidePoints.clear()
+        glideShiftState = stateMachine.state.value.shiftState
+        val ch = key.spec.primaryLabel.firstOrNull()?.lowercaseChar()
+        if (ch != null && ch.isLetter()) {
+            activeGlideChars.append(ch)
+        }
+        activeGlidePoints.add(x to y)
+        keyboardView?.startGlideTrail(x, y)
+    }
+
+    override fun onSwipeGlideMove(key: PositionedKey?, x: Float, y: Float) {
+        if (key != null &&
+            key.spec.type == KeyType.CHARACTER &&
+            key.spec.primaryLabel.length == 1 &&
+            key.spec.primaryLabel[0].isLetter()
+        ) {
+            val ch = key.spec.primaryLabel[0].lowercaseChar()
+            if (activeGlideChars.isEmpty() || activeGlideChars[activeGlideChars.lastIndex] != ch) {
+                activeGlideChars.append(ch)
+            }
+        }
+        if (activeGlidePoints.size < 160) {
+            activeGlidePoints.add(x to y)
+        }
+        keyboardView?.appendGlideTrail(x, y)
+    }
+
+    override fun onSwipeGlideEnd(cancelled: Boolean) {
+        keyboardView?.clearGlideTrail()
+        val swipedChars = activeGlideChars.toString()
+        val points = activeGlidePoints.toList()
+        activeGlideChars.clear()
+        activeGlidePoints.clear()
+        if (cancelled || swipedChars.length < 2 || points.size < 2) return
+
+        val kb = keyboardView ?: return
+        val centers = kb.getLetterKeyCenters()
+        val keyWidthPx = kb.getAverageKeyWidthPx()
+        if (centers.isEmpty()) return
+
+        val snapshotState = stateMachine.state.value
+        if (snapshotState.isPasswordField || inlineSearchActive) return
+        val capturedShift = glideShiftState
+        val scope = serviceScope ?: return
+
+        glideJob = scope.launch {
+            val candidates = withContext(deps.dispatchers.default) {
+                deps.predictionEngine.predictGlideWords(
+                    swipedChars = swipedChars,
+                    keyPath = points,
+                    keyCenters = centers,
+                    keyWidthPx = keyWidthPx,
+                    language = snapshotState.activeLanguage,
+                    maxResults = 4
+                )
+            }
+            if (candidates.isEmpty()) return@launch
+
+            val topRaw = candidates.first().text
+            val casedTop = applyGlideShift(topRaw, capturedShift)
+            val styledTop = if (snapshotState.activeLanguage == LanguageId.ENGLISH) {
+                UnicodeFontStyler.transformText(casedTop, snapshotState.activeFontStyle)
+            } else {
+                casedTop
+            }
+
+            if (snapshotState.composingWord.isNotEmpty()) {
+                inputController.finishComposingText()
+                clearComposingState()
+            }
+
+            val before = inputController.getTextBeforeCursor(24)
+            val needsLeadingSpace = before.isNotEmpty() &&
+                !before.last().isWhitespace() &&
+                before.last() !in "([\"'/"
+
+            val learningAllowed = deps.privacyController.activePolicy.value.allowLearningAndHistory &&
+                !snapshotState.isPasswordField
+            if (learningAllowed) {
+                val prevWord = extractLastTwoWords(before).lastOrNull() ?: trackedPrevWord1.takeIf { it.isNotEmpty() }
+                deps.predictionEngine.recordCommittedWord(
+                    previousWord = prevWord,
+                    committedWord = casedTop,
+                    language = snapshotState.activeLanguage
+                )
+            }
+
+            val commitChunk = buildString {
+                if (needsLeadingSpace) append(' ')
+                append(styledTop)
+                append(' ')
+            }
+            inputController.commitText(commitChunk, 1)
+            lastSwipedToken = casedTop
+            lastSwipedHasTrailingSpace = true
+            pushWordToTrackedHistory(casedTop)
+            trackedCurrentToken = ""
+            if (capturedShift == ShiftState.SHIFTED_ONCE) {
+                stateMachine.onCharacterCommitted(isLetter = true)
+            }
+
+            val settings = deps.settingsRepository.settings.value
+            val gamingSuppressHaptic = settings.advanced.gamingModeEnabled && settings.advanced.gamingDisableHaptics
+            feedbackController.performHaptic(
+                settings.typing.hapticEnabled && !gamingSuppressHaptic,
+                settings.typing.hapticIntensity,
+                baseDurationMs = 8L
+            )
+
+            val altChips = candidates.drop(1).take(3).map { cand ->
+                val altCased = applyGlideShift(cand.text, capturedShift)
+                SuggestionChip(
+                    text = altCased,
+                    sourceComposing = casedTop,
+                    isPrimary = false
+                )
+            }
+            if (altChips.isNotEmpty()) {
+                latestSuggestions = altChips
+                updateToolbarNow()
+            } else {
+                evaluateIntelligenceForCursor(isPasswordField = false, forceNextWord = true)
+            }
+        }
+    }
+
+    private fun applyGlideShift(word: String, shift: ShiftState): String {
+        return when (shift) {
+            ShiftState.CAPS_LOCK -> word.uppercase()
+            ShiftState.SHIFTED_ONCE -> word.replaceFirstChar { it.uppercaseChar() }
+            ShiftState.LOWERCASE -> word
         }
     }
 
@@ -1339,7 +1547,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
     }
 
-    private fun evaluateIntelligenceForCursor(isPasswordField: Boolean) {
+    private fun evaluateIntelligenceForCursor(
+        isPasswordField: Boolean,
+        forcedToken: String? = null,
+        forceNextWord: Boolean = false
+    ) {
         val gamingMode = deps.settingsRepository.settings.value.advanced.gamingModeEnabled
         if (isPasswordField || gamingMode || !deps.privacyController.activePolicy.value.allowSuggestions) {
             pendingShortcut = null
@@ -1348,15 +1560,22 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             return
         }
 
-        val before = inputController.getTextBeforeCursor(48).toString()
-        val token = extractTrailingToken(before)
+        val state = stateMachine.state.value
+        val before = inputController.getTextBeforeCursor(64).toString()
+        val rawCursorToken = extractTrailingToken(before)
+        val token = when {
+            forceNextWord -> ""
+            !forcedToken.isNullOrEmpty() -> forcedToken
+            else -> rawCursorToken
+        }
         val shortcutMatch = if (token.isNotEmpty()) deps.shortcutRepository.findMatchingTrigger(token) else null
         pendingShortcut = shortcutMatch
 
-        val state = stateMachine.state.value
         val ai = deps.settingsRepository.settings.value.ai
         val expectedRevision = stateMachine.currentRevision
         val scope = serviceScope ?: return
+        val cachedPrev1 = trackedPrevWord1
+        val cachedPrev2 = trackedPrevWord2
 
         suggestionJob?.cancel()
         suggestionJob = scope.launch {
@@ -1373,7 +1592,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                         )
                     }
                     if (token.isNotEmpty()) {
-                        // 1. Exact known typo correction (e.g. teh -> the, plz -> please)
+                        // 1. Exact known typo correction (English only)
                         if (ai.autoSpellCorrectionEnabled && state.activeLanguage == LanguageId.ENGLISH && token.length >= 2) {
                             deps.spellChecker.getExactTypo(token, state.activeLanguage)?.let { exact ->
                                 add(
@@ -1386,7 +1605,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                                 )
                             }
                         }
-                        // 2. Smart frequency + user-learned prefix completions
+                        // 2. Language-strict smart word completions:
+                        //    - ENGLISH: English + Hinglish suggestions
+                        //    - HINDI: strictly Hindi (Devanagari) ONLY
+                        //    - HINGLISH: Hinglish + English suggestions
                         if (ai.smartWordSuggestionsEnabled) {
                             val completions = deps.predictionEngine.getCompletions(
                                 prefix = token,
@@ -1394,7 +1616,12 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                                 maxResults = 3
                             )
                             completions.forEach { cand ->
-                                if (size < 3 && none { it.text.equals(cand.text, ignoreCase = false) }) {
+                                val langOk = if (state.activeLanguage == LanguageId.HINDI) {
+                                    cand.text.any { it in '\u0900'..'\u097F' }
+                                } else {
+                                    true
+                                }
+                                if (langOk && size < 3 && none { it.text.equals(cand.text, ignoreCase = false) }) {
                                     add(
                                         SuggestionChip(
                                             text = cand.text,
@@ -1405,7 +1632,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                                 }
                             }
                         }
-                        // 3. Fuzzy edit-distance spelling suggestions to fill remaining slots
+                        // 3. Fuzzy edit-distance spelling suggestions for English only
                         if (ai.autoSpellCorrectionEnabled && state.activeLanguage == LanguageId.ENGLISH && token.length >= 2 && size < 3) {
                             val midSentenceCap = isMidSentenceCapitalized(before, token)
                             val corrections = deps.spellChecker.getCorrections(
@@ -1429,23 +1656,38 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                         }
                     } else if (
                         ai.nextWordPredictionEnabled &&
-                        (before.isBlank() || before.last().isWhitespace() || before.last() in ".!?।,")
+                        (forceNextWord || before.isBlank() || before.last().isWhitespace() || before.last() in ".!?।,")
                     ) {
-                        val prevWords = extractLastTwoWords(before)
+                        val cursorPrev = extractLastTwoWords(before)
+                        val prevWords = if (cursorPrev.isNotEmpty()) {
+                            cursorPrev
+                        } else {
+                            listOfNotNull(
+                                cachedPrev2.takeIf { it.isNotEmpty() },
+                                cachedPrev1.takeIf { it.isNotEmpty() }
+                            )
+                        }
                         val nextWords = deps.predictionEngine.predictNextWords(
                             previousWords = prevWords,
                             language = state.activeLanguage,
                             maxResults = 3
                         )
                         nextWords.forEachIndexed { idx, cand ->
-                            add(
-                                SuggestionChip(
-                                    text = cand.text,
-                                    sourceComposing = "",
-                                    isNextWordPrediction = true,
-                                    isPrimary = idx == 0
+                            val langOk = if (state.activeLanguage == LanguageId.HINDI) {
+                                cand.text.any { it in '\u0900'..'\u097F' }
+                            } else {
+                                true
+                            }
+                            if (langOk) {
+                                add(
+                                    SuggestionChip(
+                                        text = cand.text,
+                                        sourceComposing = "",
+                                        isNextWordPrediction = true,
+                                        isPrimary = idx == 0
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }.take(3)
@@ -1455,6 +1697,24 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 updateToolbarNow()
             }
         }
+    }
+
+    private fun pushWordToTrackedHistory(word: String) {
+        val clean = word.trim()
+        if (clean.isEmpty()) return
+        trackedPrevWord2 = trackedPrevWord1
+        trackedPrevWord1 = clean
+    }
+
+    private fun isWordTokenChar(ch: Char): Boolean {
+        val type = Character.getType(ch).toByte()
+        return ch.isLetterOrDigit() ||
+            ch == '_' ||
+            ch == '-' ||
+            ch == '\'' ||
+            ch in '\u0900'..'\u097F' ||
+            type == Character.NON_SPACING_MARK ||
+            type == Character.COMBINING_SPACING_MARK
     }
 
     private fun isMidSentenceCapitalized(before: String, token: String): Boolean {
@@ -1480,8 +1740,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         if (before.isEmpty()) return ""
         var i = before.length - 1
         while (i >= 0) {
-            val ch = before[i]
-            if (!ch.isLetterOrDigit() && ch != '_' && ch != '-' && ch != '\'') break
+            if (!isWordTokenChar(before[i])) break
             i--
         }
         return before.subSequence(i + 1, before.length).toString()
@@ -1506,8 +1765,6 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     private fun applyThemeAsync(theme: ThemeConfig, rgbAnimationsEnabled: Boolean) {
-        themeLoadJob?.cancel()
-        val scope = serviceScope ?: return
         val appPrefs = deps.settingsRepository.settings.value.appearance
         val effectiveFontName = appPrefs.overrideFontName ?: theme.fontName
         val effectiveFontPath = if (appPrefs.overrideFontName != null) {
@@ -1515,6 +1772,12 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         } else {
             theme.customFontPath
         }
+        val renderKey = "${theme.id}|${theme.backgroundColor}|${theme.backgroundSecondaryColor}|${theme.accentColor}|${theme.backgroundPath}|$effectiveFontName|$effectiveFontPath|$rgbAnimationsEnabled"
+        if (renderKey == lastAppliedThemeRenderKey) return
+        lastAppliedThemeRenderKey = renderKey
+
+        themeLoadJob?.cancel()
+        val scope = serviceScope ?: return
         themeLoadJob = scope.launch {
             val resolvedBgPath = if (theme.type == ThemeType.CUSTOM_PHOTO) {
                 deps.themeRepository.resolveBackgroundPath(theme.backgroundPath)
@@ -1539,18 +1802,60 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
     }
 
+    private fun applyBottomPadding(bottomPaddingDp: Float, bgColor: Int) {
+        val root = rootFrame ?: return
+        val formFactor = deps.settingsRepository.settings.value.advanced.formFactor
+        val px = if (formFactor == LayoutFormFactor.FLOATING) {
+            0
+        } else {
+            (bottomPaddingDp.coerceIn(0f, 48f) * resources.displayMetrics.density + 0.5f).toInt()
+        }
+        if (formFactor == LayoutFormFactor.FLOATING) {
+            root.background = null
+        } else {
+            root.setBackgroundColor(bgColor)
+        }
+        if (root.paddingBottom != px) {
+            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, px)
+            root.requestLayout()
+        }
+    }
+
     private fun applyModeContainerTheme(tokens: KeyboardThemeTokens) {
         val density = resources.displayMetrics.density
-        val isFloating = deps.settingsRepository.settings.value.advanced.formFactor == LayoutFormFactor.FLOATING
-        keyboardCardWrapper?.background = if (isFloating) {
-            GradientDrawable().apply {
-                setColor(tokens.backgroundColor)
-                cornerRadius = 18f * density
-                setStroke((1.5f * density).toInt().coerceAtLeast(1), tokens.accentColor)
-            }
-        } else {
-            null
+        val formFactor = deps.settingsRepository.settings.value.advanced.formFactor
+        val isFloating = formFactor == LayoutFormFactor.FLOATING
+        val cornerDp = when (formFactor) {
+            LayoutFormFactor.FLOATING -> 22f
+            LayoutFormFactor.ONE_HANDED_LEFT,
+            LayoutFormFactor.ONE_HANDED_RIGHT,
+            LayoutFormFactor.SPLIT -> 20f
+            LayoutFormFactor.DOCKED -> 0f
         }
+        val cornerPx = cornerDp * density
+        keyboardCardWrapper?.apply {
+            if (cornerPx > 0f) {
+                background = GradientDrawable().apply {
+                    setColor(tokens.backgroundColor)
+                    cornerRadius = cornerPx
+                    if (isFloating) {
+                        setStroke((1.5f * density).toInt().coerceAtLeast(1), tokens.accentColor)
+                    } else {
+                        setStroke((1f * density).toInt().coerceAtLeast(1), (tokens.accentColor and 0x00FFFFFF) or (0x44 shl 24))
+                    }
+                }
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, cornerPx)
+                    }
+                }
+                clipToOutline = true
+            } else {
+                background = null
+                clipToOutline = false
+            }
+        }
+        applyBottomPadding(deps.settingsRepository.settings.value.typing.keyboardBottomPaddingDp, tokens.backgroundColor)
 
         // Match IME system navigation bar seamlessly to keyboard surface
         window?.window?.let { imeWin ->
@@ -1789,10 +2094,21 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
         inputController.deleteBeforeCursor(1)
         stateMachine.onBackspace()
-        evaluateIntelligenceForCursor(stateMachine.state.value.isPasswordField)
+        if (trackedCurrentToken.isNotEmpty()) {
+            val end = trackedCurrentToken.length
+            val prevCp = trackedCurrentToken.codePointBefore(end)
+            val step = Character.charCount(prevCp)
+            trackedCurrentToken = trackedCurrentToken.substring(0, (end - step).coerceAtLeast(0))
+        }
+        evaluateIntelligenceForCursor(
+            isPasswordField = stateMachine.state.value.isPasswordField,
+            forcedToken = trackedCurrentToken
+        )
     }
 
     private fun commitPendingHinglishBeforeDelimiter(delimiterAndComposing: String) {
+        lastSwipedToken = ""
+        lastSwipedHasTrailingSpace = false
         val currentState = stateMachine.state.value
         val composing = currentState.composingWord
         val settings = deps.settingsRepository.settings.value
@@ -1848,26 +2164,59 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             )
         }
         if (chip.isNextWordPrediction) {
+            pushWordToTrackedHistory(chip.text)
+            trackedCurrentToken = ""
             inputController.commitText("$finalChipText ", 1)
             clearComposingState()
-            evaluateIntelligenceForCursor(isPasswordField = false)
+            evaluateIntelligenceForCursor(isPasswordField = false, forceNextWord = true)
             return
         }
         if (state.composingWord.isEmpty() && chip.sourceComposing.isNotEmpty()) {
             val styledSource = UnicodeFontStyler.transformText(chip.sourceComposing, state.activeFontStyle)
+            if (lastSwipedToken == chip.sourceComposing) {
+                val expectedSuffix = if (lastSwipedHasTrailingSpace) "$styledSource " else styledSource
+                val before = inputController.getTextBeforeCursor(expectedSuffix.length + 4)
+                val deleteCount = when {
+                    before.endsWith(expectedSuffix) -> expectedSuffix.length
+                    before.endsWith(styledSource) -> styledSource.length
+                    before.endsWith("${chip.sourceComposing} ") -> chip.sourceComposing.length + 1
+                    before.endsWith(chip.sourceComposing) -> chip.sourceComposing.length
+                    else -> 0
+                }
+                lastSwipedToken = ""
+                lastSwipedHasTrailingSpace = false
+                if (deleteCount > 0) {
+                    inputController.deleteBeforeCursor(deleteCount)
+                    pushWordToTrackedHistory(chip.text)
+                    trackedCurrentToken = ""
+                    inputController.commitText("$finalChipText ", 1)
+                    clearComposingState()
+                    evaluateIntelligenceForCursor(isPasswordField = false, forceNextWord = true)
+                    return
+                }
+            }
             val before = inputController.getTextBeforeCursor(maxOf(chip.sourceComposing.length, styledSource.length) + 4)
             val token = extractTrailingToken(before)
-            if (token == chip.sourceComposing || token == styledSource) {
-                inputController.deleteBeforeCursor(token.length)
+            val deleteCount = when {
+                token == chip.sourceComposing || token == styledSource -> token.length
+                trackedCurrentToken == chip.sourceComposing -> trackedCurrentToken.length
+                else -> 0
+            }
+            if (deleteCount > 0) {
+                inputController.deleteBeforeCursor(deleteCount)
+                pushWordToTrackedHistory(chip.text)
+                trackedCurrentToken = ""
                 inputController.commitText("$finalChipText ", 1)
                 clearComposingState()
-                evaluateIntelligenceForCursor(isPasswordField = false)
+                evaluateIntelligenceForCursor(isPasswordField = false, forceNextWord = true)
                 return
             }
         }
+        pushWordToTrackedHistory(chip.text)
+        trackedCurrentToken = ""
         inputController.commitText("$finalChipText ", 1)
         clearComposingState()
-        evaluateIntelligenceForCursor(isPasswordField = false)
+        evaluateIntelligenceForCursor(isPasswordField = false, forceNextWord = true)
     }
 
     private fun requestSuggestionsAsync(composing: String) {
@@ -1914,6 +2263,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     private fun cycleLanguage() {
+        lastSwipedToken = ""
+        lastSwipedHasTrailingSpace = false
         val currentState = stateMachine.state.value
         if (currentState.composingWord.isNotEmpty()) {
             inputController.finishComposingText()
@@ -2122,6 +2473,9 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
         inlineSearchActive = false
         inlineSearchQuery = ""
+        trackedCurrentToken = ""
+        trackedPrevWord1 = ""
+        trackedPrevWord2 = ""
         clearComposingState()
         stateMachine.onStartSession(
             editorAction = snapshot.actionType,
@@ -2129,6 +2483,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             isIncognito = incognito,
             supportsGifContent = snapshot.supportsGifContent
         )
+        evaluateIntelligenceForCursor(policy.isPasswordOrSensitive)
     }
 
     private fun isUserUnlockedSafe(): Boolean {

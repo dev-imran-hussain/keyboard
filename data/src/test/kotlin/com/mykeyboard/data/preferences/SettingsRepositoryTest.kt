@@ -18,12 +18,12 @@ class SettingsRepositoryTest {
     @Test
     fun `inMemorySettingsRepository updates typing preferences cleanly`() {
         val repo = InMemorySettingsRepository()
-        assertTrue(repo.settings.value.showNumberRow)
+        assertFalse(repo.settings.value.showNumberRow)
 
         repo.update { current ->
             current.copy(
                 typing = TypingPreferences(
-                    showNumberRow = false,
+                    showNumberRow = true,
                     keySizeScale = 1.1f,
                     hapticIntensity = 0.85f,
                     soundEnabled = true,
@@ -35,7 +35,7 @@ class SettingsRepositoryTest {
         }
 
         val updated = repo.settings.value
-        assertFalse(updated.showNumberRow)
+        assertTrue(updated.showNumberRow)
         assertEquals(1.1f, updated.keySizeScale, 0.001f)
         assertEquals(0.85f, updated.hapticIntensity, 0.001f)
         assertTrue(updated.soundEnabled)
@@ -118,7 +118,12 @@ class SettingsRepositoryTest {
                 typing = TypingPreferences(
                     keyboardHeightScale = 0.25f,
                     keyGapScale = 5.0f,
-                    keyPopupSizeScale = 0.2f
+                    keyPopupSizeScale = 0.2f,
+                    keyboardBottomPaddingDp = 99f
+                ),
+                toolbar = ToolbarPreferences(
+                    toolbarItemScale = 5.0f,
+                    suggestionSizeScale = 5.0f
                 )
             )
         }
@@ -126,13 +131,21 @@ class SettingsRepositoryTest {
         assertEquals(0.50f, clampedLow.keyboardHeightScale, 0.001f)
         assertEquals(2.20f, clampedLow.keyGapScale, 0.001f)
         assertEquals(0.80f, clampedLow.keyPopupSizeScale, 0.001f)
+        assertEquals(48f, clampedLow.keyboardBottomPaddingDp, 0.001f)
+        assertEquals(1.45f, repo.settings.value.toolbar.toolbarItemScale, 0.001f)
+        assertEquals(1.55f, repo.settings.value.toolbar.suggestionSizeScale, 0.001f)
 
         repo.update { current ->
             current.copy(
                 typing = TypingPreferences(
                     keyboardHeightScale = 0.50f,
                     keyGapScale = 0.1f,
-                    keyPopupSizeScale = 3.5f
+                    keyPopupSizeScale = 3.5f,
+                    keyboardBottomPaddingDp = -5f
+                ),
+                toolbar = ToolbarPreferences(
+                    toolbarItemScale = 0.1f,
+                    suggestionSizeScale = 0.1f
                 )
             )
         }
@@ -140,5 +153,27 @@ class SettingsRepositoryTest {
         assertEquals(0.50f, clampedHigh.keyboardHeightScale, 0.001f)
         assertEquals(0.35f, clampedHigh.keyGapScale, 0.001f)
         assertEquals(2.00f, clampedHigh.keyPopupSizeScale, 0.001f)
+        assertEquals(0f, clampedHigh.keyboardBottomPaddingDp, 0.001f)
+        assertEquals(0.80f, repo.settings.value.toolbar.toolbarItemScale, 0.001f)
+        assertEquals(0.80f, repo.settings.value.toolbar.suggestionSizeScale, 0.001f)
+    }
+
+    @Test
+    fun `default preferences match expected baseline sizing and flags`() {
+        val defaults = InMemorySettingsRepository().settings.value
+        assertEquals(1.10f, defaults.typing.keySizeScale, 0.001f)
+        assertEquals(0.90f, defaults.typing.keyboardHeightScale, 0.001f)
+        assertEquals(1.00f, defaults.typing.keyGapScale, 0.001f)
+        assertEquals(1.00f, defaults.typing.keyPopupSizeScale, 0.001f)
+        assertEquals(5.0f, defaults.typing.keyboardBottomPaddingDp, 0.001f)
+        assertEquals(1.00f, defaults.toolbar.emojiSizeScale, 0.001f)
+        assertEquals(0.95f, defaults.toolbar.toolbarSizeScale, 0.001f)
+        assertEquals(1.30f, defaults.toolbar.toolbarItemScale, 0.001f)
+        assertEquals(1.20f, defaults.toolbar.suggestionSizeScale, 0.001f)
+        assertTrue(defaults.toolbar.toolbarGradientEnabled)
+        assertTrue(defaults.toolbar.showEmojiStrip)
+        assertTrue(defaults.typing.swipeTypingEnabled)
+        assertFalse(defaults.typing.showNumberRow)
+        assertFalse(defaults.advanced.gamingModeEnabled)
     }
 }

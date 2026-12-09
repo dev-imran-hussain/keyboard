@@ -99,4 +99,65 @@ class LocalIntelligenceTest {
         val afterClear = predictionEngine.getCompletions("superfast", LanguageId.ENGLISH, maxResults = 3)
         assertTrue(afterClear.none { it.text == "superfast" })
     }
+
+    @Test
+    fun `english includes hinglish completions while hindi stays strictly devanagari`() = runTest {
+        val enHinglish = predictionEngine.getCompletions("dhanya", LanguageId.ENGLISH, maxResults = 3)
+        assertTrue(enHinglish.any { it.text == "dhanyawad" })
+
+        val hiStrictLatin = predictionEngine.getCompletions("morn", LanguageId.HINDI, maxResults = 3)
+        assertTrue(hiStrictLatin.isEmpty())
+
+        val hiDevanagari = predictionEngine.getCompletions("नम", LanguageId.HINDI, maxResults = 3)
+        assertTrue(hiDevanagari.isNotEmpty() && hiDevanagari.all { cand -> cand.text.any { it in '\u0900'..'\u097F' } })
+    }
+
+    @Test
+    fun `predictGlideWords decodes offline qwerty swipe traces accurately`() = runTest {
+        val row1 = "qwertyuiop"
+        val row2 = "asdfghjkl"
+        val row3 = "zxcvbnm"
+        val keyWidth = 100f
+        val centers = buildMap<Char, Pair<Float, Float>> {
+            row1.forEachIndexed { i, c -> put(c, (i + 0.5f) * keyWidth to 50f) }
+            row2.forEachIndexed { i, c -> put(c, (i + 1.0f) * keyWidth to 150f) }
+            row3.forEachIndexed { i, c -> put(c, (i + 2.0f) * keyWidth to 250f) }
+        }
+
+        // Simulate noisy swipe path h -> e -> u -> l -> o ("hello")
+        val h = centers.getValue('h')
+        val e = centers.getValue('e')
+        val l = centers.getValue('l')
+        val o = centers.getValue('o')
+        val traceHello = listOf(
+            h,
+            (h.first + e.first) / 2f to (h.second + e.second) / 2f,
+            e,
+            (e.first + l.first) / 2f to (e.second + l.second) / 2f,
+            l,
+            (l.first + o.first) / 2f to (l.second + o.second) / 2f,
+            o
+        )
+        val helloResults = predictionEngine.predictGlideWords(
+            swipedChars = "hejko",
+            keyPath = traceHello,
+            keyCenters = centers,
+            keyWidthPx = keyWidth,
+            language = LanguageId.ENGLISH,
+            maxResults = 4
+        )
+        assertTrue("Expected 'hello' in glide results: ${helloResults.map { it.text }}", helloResults.any { it.text == "hello" })
+        assertEquals("hello", helloResults.first().text)
+
+        // Hindi glide stays disabled (empty) as Devanagari syllables aren't single QWERTY paths
+        val hindiResults = predictionEngine.predictGlideWords(
+            swipedChars = "hello",
+            keyPath = traceHello,
+            keyCenters = centers,
+            keyWidthPx = keyWidth,
+            language = LanguageId.HINDI,
+            maxResults = 4
+        )
+        assertTrue(hindiResults.isEmpty())
+    }
 }

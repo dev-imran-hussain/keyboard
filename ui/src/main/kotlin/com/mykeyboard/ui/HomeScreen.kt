@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Settings
 import com.mykeyboard.ui.design.AppIcons
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,6 +54,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mykeyboard.data.preferences.SettingsRepository
 import com.mykeyboard.data.profiles.ProfileRepository
 import com.mykeyboard.data.themes.ThemeRepository
+import com.mykeyboard.language.LanguagePackRegistry
 import com.mykeyboard.ui.design.AdaptiveTwoPaneContent
 import com.mykeyboard.ui.design.ExpressiveSectionCard
 import com.mykeyboard.ui.design.ExpressiveSliderRow
@@ -155,7 +157,7 @@ fun HomeScreen(
                     ) {
                         Icon(AppIcons.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Themes & Photos")
+                        Text("Themes & Gradient")
                     }
                     OutlinedButton(
                         onClick = onOpenAppearanceToolbar,
@@ -163,72 +165,69 @@ fun HomeScreen(
                     ) {
                         Icon(AppIcons.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Fonts & Top Bar")
+                        Text("Sizing, Fonts & Bar")
                     }
                 }
 
-                ExpressiveSliderRow(
-                    title = "Key Size & Labels",
-                    valueLabel = "${(settings.typing.keySizeScale * 100).roundToInt()}%",
-                    value = settings.typing.keySizeScale,
-                    range = 0.85f..1.50f,
-                    onValueChange = { scale ->
-                        settingsRepository.update { it.copy(typing = it.typing.copy(keySizeScale = scale)) }
-                    }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatusPillBadge(label = "Keys ${(settings.typing.keySizeScale * 100).roundToInt()}%", active = false)
+                    StatusPillBadge(label = "Height ${(settings.typing.keyboardHeightScale * 100).roundToInt()}%", active = false)
+                    StatusPillBadge(label = if (settings.typing.swipeTypingEnabled) "Swipe On" else "Swipe Off", active = settings.typing.swipeTypingEnabled)
+                    StatusPillBadge(label = if (settings.toolbar.showEmojiStrip) "Emoji Bar On" else "Emoji Bar Off", active = settings.toolbar.showEmojiStrip)
+                }
+
+                Text(
+                    text = "Quick Language",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                ExpressiveSliderRow(
-                    title = "Keyboard Height",
-                    valueLabel = "${(settings.typing.keyboardHeightScale * 100).roundToInt()}%",
-                    value = settings.typing.keyboardHeightScale,
-                    range = 0.50f..1.45f,
-                    onValueChange = { heightScale ->
-                        settingsRepository.update { it.copy(typing = it.typing.copy(keyboardHeightScale = heightScale)) }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LanguagePackRegistry.descriptors.forEach { pack ->
+                        FilterChip(
+                            selected = settings.activeLanguage == pack.id,
+                            onClick = {
+                                settingsRepository.update { cur ->
+                                    val ensured = if (pack.id in cur.enabledLanguages) {
+                                        cur.enabledLanguages
+                                    } else {
+                                        cur.enabledLanguages + pack.id
+                                    }
+                                    cur.copy(
+                                        language = cur.language.copy(
+                                            activeLanguage = pack.id,
+                                            enabledLanguages = ensured
+                                        )
+                                    )
+                                }
+                            },
+                            label = { Text(pack.nativeName) },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        )
                     }
-                )
-                ExpressiveSliderRow(
-                    title = "Key Spacing / Gap",
-                    valueLabel = "${(settings.typing.keyGapScale * 100).roundToInt()}%",
-                    value = settings.typing.keyGapScale,
-                    range = 0.35f..2.20f,
-                    onValueChange = { gapScale ->
-                        settingsRepository.update { it.copy(typing = it.typing.copy(keyGapScale = gapScale)) }
-                    }
-                )
-                ExpressiveSliderRow(
-                    title = "Key Popup Size",
-                    valueLabel = "${(settings.typing.keyPopupSizeScale * 100).roundToInt()}%",
-                    value = settings.typing.keyPopupSizeScale,
-                    range = 0.80f..2.00f,
-                    onValueChange = { popupScale ->
-                        settingsRepository.update { it.copy(typing = it.typing.copy(keyPopupSizeScale = popupScale)) }
-                    }
-                )
-                ExpressiveSliderRow(
-                    title = "Emoji Grid Size",
-                    valueLabel = "${(settings.toolbar.emojiSizeScale * 100).roundToInt()}%",
-                    value = settings.toolbar.emojiSizeScale,
-                    range = 0.85f..1.60f,
-                    onValueChange = { emojiScale ->
-                        settingsRepository.update { it.copy(toolbar = it.toolbar.copy(emojiSizeScale = emojiScale)) }
-                    }
-                )
-                ExpressiveSliderRow(
-                    title = "Top Bar Size",
-                    valueLabel = "${(settings.toolbar.toolbarSizeScale * 100).roundToInt()}%",
-                    value = settings.toolbar.toolbarSizeScale,
-                    range = 0.85f..1.45f,
-                    onValueChange = { barScale ->
-                        settingsRepository.update { it.copy(toolbar = it.toolbar.copy(toolbarSizeScale = barScale)) }
+                }
+
+                ExpressiveSwitchRow(
+                    title = "Swipe Typing (Glide)",
+                    subtitle = "Glide continuously across letters to insert English or Hinglish words offline",
+                    checked = settings.typing.swipeTypingEnabled,
+                    onCheckedChange = { enabled ->
+                        settingsRepository.update { it.copy(typing = it.typing.copy(swipeTypingEnabled = enabled)) }
                     }
                 )
                 ExpressiveSwitchRow(
-                    title = "Top Bar Gradient",
-                    subtitle = "Smooth accent-blended gradient background on keyboard toolbar",
-                    checked = settings.toolbar.toolbarGradientEnabled,
+                    title = "Second Emoji & Number Bar",
+                    subtitle = "2-page quick strip above keys (Page 1: Recent emojis, Page 2: 1–0 numbers)",
+                    checked = settings.toolbar.showEmojiStrip,
                     onCheckedChange = { enabled ->
-                        settingsRepository.update {
-                            it.copy(toolbar = it.toolbar.copy(toolbarGradientEnabled = enabled))
-                        }
+                        settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
                     }
                 )
             }
