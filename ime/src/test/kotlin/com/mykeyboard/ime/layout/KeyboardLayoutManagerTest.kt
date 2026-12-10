@@ -6,7 +6,6 @@ import com.mykeyboard.core.model.KeyboardMode
 import com.mykeyboard.core.model.LanguageId
 import com.mykeyboard.core.model.LayoutFormFactor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,25 +14,10 @@ class KeyboardLayoutManagerTest {
     private val layoutManager = KeyboardLayoutManager()
 
     @Test
-    fun `alpha with number row enabled has 5 rows starting with 1 to 0`() {
+    fun `alpha layout has 4 rows and digit hints on top qwerty row`() {
         val rows = layoutManager.buildRows(
             mode = KeyboardMode.ALPHA,
-            editorAction = EditorActionType.ENTER,
-            showNumberRow = true
-        )
-
-        assertEquals(5, rows.size)
-        assertEquals("1234567890", rows[0].joinToString("") { it.primaryLabel })
-        // When dedicated number row is visible, QWERTY top row omits digit hints
-        assertNull(rows[1][0].hintLabel)
-    }
-
-    @Test
-    fun `alpha with number row disabled has 4 rows and digit hints on top qwerty row`() {
-        val rows = layoutManager.buildRows(
-            mode = KeyboardMode.ALPHA,
-            editorAction = EditorActionType.DONE,
-            showNumberRow = false
+            editorAction = EditorActionType.DONE
         )
 
         assertEquals(4, rows.size)
@@ -42,6 +26,8 @@ class KeyboardLayoutManagerTest {
         assertEquals("0", rows[0][9].hintLabel)
         assertEquals("1", rows[0][0].alternates.first())
         assertEquals("Done", rows[3].last().primaryLabel)
+        // Dedicated number row must never be rendered above QWERTY
+        assertTrue(rows.none { row -> row.joinToString("") { it.primaryLabel } == "1234567890" })
     }
 
     @Test
@@ -69,11 +55,10 @@ class KeyboardLayoutManagerTest {
     fun `letter keys expose lowercase and uppercase alternates`() {
         val rows = layoutManager.buildRows(
             mode = KeyboardMode.ALPHA,
-            editorAction = EditorActionType.ENTER,
-            showNumberRow = true
+            editorAction = EditorActionType.ENTER
         )
 
-        val keyA = rows[2].first { it.primaryLabel == "a" }
+        val keyA = rows[1].first { it.primaryLabel == "a" }
         assertTrue(keyA.alternates.contains("@"))
         assertTrue(keyA.alternates.contains("á"))
         assertTrue(keyA.shiftedAlternates.contains("Á"))
@@ -84,19 +69,18 @@ class KeyboardLayoutManagerTest {
         val rows = layoutManager.buildRows(
             mode = KeyboardMode.ALPHA,
             editorAction = EditorActionType.SEND,
-            showNumberRow = true,
             activeLanguage = LanguageId.HINDI
         )
 
-        assertEquals(5, rows.size)
+        assertEquals(4, rows.size)
         val allLabels = rows.flatten().flatMap { listOf(it.primaryLabel, it.shiftedLabel) + it.alternates }
         assertTrue(allLabels.contains("क"))
         assertTrue(allLabels.contains("्"))
         assertTrue(allLabels.contains("क्ष"))
         assertTrue(allLabels.contains("ज्ञ"))
         assertTrue(allLabels.contains("।"))
-        assertEquals("हिन्दी", rows[4].first { it.code == KeyCode.SPACE }.primaryLabel)
-        assertTrue(rows[4].any { it.code == KeyCode.LANGUAGE_SWITCH })
+        assertEquals("हिन्दी", rows[3].first { it.code == KeyCode.SPACE }.primaryLabel)
+        assertTrue(rows[3].any { it.code == KeyCode.LANGUAGE_SWITCH })
     }
 
     @Test
@@ -121,7 +105,6 @@ class KeyboardLayoutManagerTest {
         val rows = layoutManager.buildRows(
             mode = KeyboardMode.ALPHA,
             editorAction = EditorActionType.ENTER,
-            showNumberRow = false,
             formFactor = LayoutFormFactor.SPLIT
         )
 
@@ -138,7 +121,6 @@ class KeyboardLayoutManagerTest {
             outerPaddingPx = 10f,
             mode = KeyboardMode.ALPHA,
             editorAction = EditorActionType.ENTER,
-            showNumberRow = false,
             formFactor = LayoutFormFactor.SPLIT,
             splitGapPx = 90f
         )
@@ -167,7 +149,6 @@ class KeyboardLayoutManagerTest {
                 outerPaddingPx = 8f,
                 mode = KeyboardMode.ALPHA,
                 editorAction = EditorActionType.ENTER,
-                showNumberRow = true,
                 activeLanguage = lang,
                 formFactor = factor,
                 splitGapPx = 80f

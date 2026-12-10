@@ -60,7 +60,6 @@ class KeyboardView(
     private var lastLayoutHeight = 0
     private var lastLayoutMode: KeyboardMode? = null
     private var lastEditorAction = state.editorAction
-    private var lastShowNumberRow = typingPrefs.showNumberRow
     private var lastLanguage: LanguageId? = null
     private var lastFormFactor: LayoutFormFactor? = null
     private var lastSplitGapDp: Float = -1f
@@ -98,8 +97,6 @@ class KeyboardView(
     }
 
     fun updateState(newState: KeyboardState) {
-        val rowCountModeChanged =
-            typingPrefs.showNumberRow && (newState.keyboardMode == KeyboardMode.ALPHA) != (state.keyboardMode == KeyboardMode.ALPHA)
         val layoutChanged = newState.keyboardMode != lastLayoutMode ||
             newState.editorAction != lastEditorAction ||
             newState.activeLanguage != lastLanguage ||
@@ -112,9 +109,6 @@ class KeyboardView(
                 state.keyboardMode == KeyboardMode.ALPHA &&
                 !state.isPasswordField
         )
-        if (rowCountModeChanged) {
-            requestLayout()
-        }
         if (layoutChanged && width > 0 && height > 0) {
             recomputeLayout(width, height)
         }
@@ -127,7 +121,6 @@ class KeyboardView(
     fun updatePreferences(prefs: TypingPreferences, advanced: AdvancedModePreferences = advancedPrefs) {
         val layoutSizingChanged = prefs.keyboardHeightScale != typingPrefs.keyboardHeightScale ||
             prefs.keyGapScale != typingPrefs.keyGapScale ||
-            prefs.showNumberRow != typingPrefs.showNumberRow ||
             advanced.formFactor != advancedPrefs.formFactor ||
             advanced.oneHandedWidthFraction != advancedPrefs.oneHandedWidthFraction ||
             advanced.splitGapDp != advancedPrefs.splitGapDp
@@ -212,13 +205,7 @@ class KeyboardView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val showNumRowNow = typingPrefs.showNumberRow && state.keyboardMode == KeyboardMode.ALPHA
-        val baseRowCountHeight = when {
-            isLandscape && showNumRowNow -> 216f
-            isLandscape -> 182f
-            showNumRowNow -> 292f
-            else -> 244f
-        }
+        val baseRowCountHeight = if (isLandscape) 182f else 244f
         val floatingScale = if (state.formFactor == LayoutFormFactor.FLOATING) 0.86f else 1.0f
         val targetHeightDp = baseRowCountHeight *
             typingPrefs.keyboardHeightScale.coerceIn(0.50f, 1.45f) *
@@ -357,7 +344,6 @@ class KeyboardView(
             h == lastLayoutHeight &&
             state.keyboardMode == lastLayoutMode &&
             state.editorAction == lastEditorAction &&
-            typingPrefs.showNumberRow == lastShowNumberRow &&
             state.activeLanguage == lastLanguage &&
             state.formFactor == lastFormFactor &&
             advancedPrefs.splitGapDp == lastSplitGapDp &&
@@ -369,7 +355,6 @@ class KeyboardView(
         lastLayoutHeight = h
         lastLayoutMode = state.keyboardMode
         lastEditorAction = state.editorAction
-        lastShowNumberRow = typingPrefs.showNumberRow
         lastLanguage = state.activeLanguage
         lastFormFactor = state.formFactor
         lastSplitGapDp = advancedPrefs.splitGapDp
@@ -384,7 +369,6 @@ class KeyboardView(
             outerPaddingPx = 3f * density,
             mode = state.keyboardMode,
             editorAction = state.editorAction,
-            showNumberRow = typingPrefs.showNumberRow,
             activeLanguage = state.activeLanguage,
             formFactor = state.formFactor,
             splitGapPx = advancedPrefs.splitGapDp * density

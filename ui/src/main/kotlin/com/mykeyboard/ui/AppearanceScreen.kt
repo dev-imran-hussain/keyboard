@@ -350,7 +350,6 @@ fun AppearanceScreen(
                     theme = activeTheme,
                     fontStyle = settings.toolbar.activeFontStyle,
                     languageLabel = settings.activeLanguage.displayLabel,
-                    showNumberRow = settings.typing.showNumberRow,
                     overrideFontName = settings.appearance.overrideFontName,
                     overrideTypeface = resolvedTypeface,
                     backgroundBitmap = activeThemePhotoBitmap,
@@ -725,6 +724,59 @@ fun AppearanceScreen(
                             )
                         }
 
+                        // Top bar background opacity (range selector) — applies to Row 1 + Row 2 background
+                        ExpressiveSliderRow(
+                            title = "Top Bar Background Opacity",
+                            subtitle = "Make the top bar background more transparent or solid",
+                            valueLabel = "${(settings.toolbar.toolbarBackgroundOpacity * 100).roundToInt()}%",
+                            value = settings.toolbar.toolbarBackgroundOpacity,
+                            range = 0.25f..1.0f,
+                            onValueChange = { opacity ->
+                                settingsRepository.update {
+                                    it.copy(toolbar = it.toolbar.copy(toolbarBackgroundOpacity = opacity))
+                                }
+                            }
+                        )
+                        val opacityPreviewStart = withAlpha(
+                            settings.toolbar.toolbarGradientStartColor ?: activeTheme.backgroundColor,
+                            settings.toolbar.toolbarBackgroundOpacity
+                        )
+                        val opacityPreviewEnd = withAlpha(
+                            settings.toolbar.toolbarGradientEndColor ?: activeTheme.backgroundSecondaryColor,
+                            settings.toolbar.toolbarBackgroundOpacity
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color(opacityPreviewStart), Color(opacityPreviewEnd))
+                                    )
+                                ),
+                            color = Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "🖊️   😀   GIF   📋",
+                                    color = Color(activeTheme.keyTextColor),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                StatusPillBadge(
+                                    label = "${(settings.toolbar.toolbarBackgroundOpacity * 100).roundToInt()}% Opacity",
+                                    active = settings.toolbar.toolbarBackgroundOpacity < 0.999f
+                                )
+                            }
+                        }
+
                         // Independent Suggested Words color selector distinct from Top Bar background
                         val previewBarBgStart = settings.toolbar.toolbarGradientStartColor ?: activeTheme.backgroundColor
                         val previewBarBgEnd = settings.toolbar.toolbarGradientEndColor ?: activeTheme.backgroundSecondaryColor
@@ -798,6 +850,137 @@ fun AppearanceScreen(
                                 )
                             }
                         }
+
+                        // Top bar tool-label text color (independent of background)
+                        Text(
+                            text = "Top Bar Text Color",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val effectiveTopBarTextColor = settings.toolbar.topBarTextColor
+                            ?: activeTheme.keyTextColor
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color(withAlpha(previewBarBgStart, settings.toolbar.toolbarBackgroundOpacity)),
+                                            Color(withAlpha(previewBarBgEnd, settings.toolbar.toolbarBackgroundOpacity))
+                                        )
+                                    )
+                                ),
+                            color = Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Aa   😀   GIF   📋   🖊️",
+                                    color = Color(effectiveTopBarTextColor),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                StatusPillBadge(
+                                    label = if (settings.toolbar.topBarTextColor != null) "Custom" else "Theme",
+                                    active = settings.toolbar.topBarTextColor != null
+                                )
+                            }
+                        }
+                        val topBarTextColorSwatches = listOf(
+                            "Auto (Theme)" to null,
+                            "Pure White" to 0xFFFFFFFF.toInt(),
+                            "Soft Cream" to 0xFFFFF8E7.toInt(),
+                            "Gold" to 0xFFFFD54F.toInt(),
+                            "Mint" to 0xFF64FFDA.toInt(),
+                            "Sky Blue" to 0xFF64B5F6.toInt(),
+                            "Lavender" to 0xFFB39DDB.toInt(),
+                            "Coral" to 0xFFFF8A65.toInt(),
+                            "Ink Black" to 0xFF101418.toInt()
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            topBarTextColorSwatches.forEach { (label, argb) ->
+                                FilterChip(
+                                    selected = settings.toolbar.topBarTextColor == argb,
+                                    onClick = {
+                                        settingsRepository.update { cur ->
+                                            cur.copy(toolbar = cur.toolbar.copy(topBarTextColor = argb))
+                                        }
+                                    },
+                                    leadingIcon = {
+                                        if (argb != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .background(Color(argb), CircleShape)
+                                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                            )
+                                        }
+                                    },
+                                    label = { Text(label) },
+                                    modifier = Modifier.heightIn(min = 42.dp)
+                                )
+                            }
+                        }
+                        val topBarTextR = (effectiveTopBarTextColor ushr 16) and 0xFF
+                        val topBarTextG = (effectiveTopBarTextColor ushr 8) and 0xFF
+                        val topBarTextB = effectiveTopBarTextColor and 0xFF
+                        Text(
+                            text = "Top Bar Text RGB Sliders",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        RgbChannelSliderRow(
+                            label = "R",
+                            value = topBarTextR,
+                            trackColor = Color(0xFFEF5350),
+                            onValueChange = { r ->
+                                settingsRepository.update { cur ->
+                                    cur.copy(
+                                        toolbar = cur.toolbar.copy(
+                                            topBarTextColor = (0xFF shl 24) or (r shl 16) or (topBarTextG shl 8) or topBarTextB
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                        RgbChannelSliderRow(
+                            label = "G",
+                            value = topBarTextG,
+                            trackColor = Color(0xFF66BB6A),
+                            onValueChange = { g ->
+                                settingsRepository.update { cur ->
+                                    cur.copy(
+                                        toolbar = cur.toolbar.copy(
+                                            topBarTextColor = (0xFF shl 24) or (topBarTextR shl 16) or (g shl 8) or topBarTextB
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                        RgbChannelSliderRow(
+                            label = "B",
+                            value = topBarTextB,
+                            trackColor = Color(0xFF42A5F5),
+                            onValueChange = { b ->
+                                settingsRepository.update { cur ->
+                                    cur.copy(
+                                        toolbar = cur.toolbar.copy(
+                                            topBarTextColor = (0xFF shl 24) or (topBarTextR shl 16) or (topBarTextG shl 8) or b
+                                        )
+                                    )
+                                }
+                            }
+                        )
 
                         val currentTools = settings.toolbar.topBarTools
                         currentTools.forEachIndexed { idx, tool ->
@@ -1234,14 +1417,6 @@ fun AppearanceScreen(
                                 settingsRepository.update { it.copy(typing = it.typing.copy(swipeTypingEnabled = enabled)) }
                             }
                         )
-                        ExpressiveSwitchRow(
-                            title = "Swipe Right for 0–9 Number Pad",
-                            subtitle = "Swipe right from non-letter keys to open 0–9 pad; swipe left to return",
-                            checked = settings.typing.swipeRightForNumbers,
-                            onCheckedChange = { enabled ->
-                                settingsRepository.update { it.copy(typing = it.typing.copy(swipeRightForNumbers = enabled)) }
-                            }
-                        )
                     }
 
                     ExpressiveSectionCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -1250,8 +1425,8 @@ fun AppearanceScreen(
                             subtitle = "Control bar height, suggestion word size, emoji size & number rows"
                         )
                         ExpressiveSliderRow(
-                            title = "Top Bar Height",
-                            subtitle = "Adjust height of the keyboard top toolbar",
+                            title = "Top Bar Height (Row 1)",
+                            subtitle = "Adjust height of the keyboard top toolbar (tools & suggestions row)",
                             valueLabel = "${(settings.toolbar.toolbarSizeScale * 100).roundToInt()}%",
                             value = settings.toolbar.toolbarSizeScale,
                             range = 0.85f..1.45f,
@@ -1260,8 +1435,38 @@ fun AppearanceScreen(
                             }
                         )
                         ExpressiveSliderRow(
+                            title = "Second Bar Height (Row 2)",
+                            subtitle = "Adjust height of the emoji & number bar separately from Row 1",
+                            valueLabel = "${(settings.toolbar.secondBarHeightScale * 100).roundToInt()}%",
+                            value = settings.toolbar.secondBarHeightScale,
+                            range = 0.70f..1.50f,
+                            onValueChange = { secondScale ->
+                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(secondBarHeightScale = secondScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Second Bar Number Text Size",
+                            subtitle = "Increase / decrease 1–0 digit text size on Page 2 of the second bar",
+                            valueLabel = "${(settings.toolbar.secondBarNumberTextScale * 100).roundToInt()}%",
+                            value = settings.toolbar.secondBarNumberTextScale,
+                            range = 0.70f..1.40f,
+                            onValueChange = { textScale ->
+                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(secondBarNumberTextScale = textScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Second Bar Number Button Size",
+                            subtitle = "Scale 1–0 number buttons (auto-clamped so they never exceed the second bar height)",
+                            valueLabel = "${(settings.toolbar.secondBarNumberButtonScale * 100).roundToInt()}%",
+                            value = settings.toolbar.secondBarNumberButtonScale,
+                            range = 0.70f..1.40f,
+                            onValueChange = { btnScale ->
+                                settingsRepository.update { it.copy(toolbar = it.toolbar.copy(secondBarNumberButtonScale = btnScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
                             title = "Top Bar Element Size",
-                            subtitle = "Adjust size of top bar icons, buttons & page-2 numbers",
+                            subtitle = "Adjust size of top bar icons & buttons",
                             valueLabel = "${(settings.toolbar.toolbarItemScale * 100).roundToInt()}%",
                             value = settings.toolbar.toolbarItemScale,
                             range = 0.80f..1.45f,
@@ -1334,14 +1539,6 @@ fun AppearanceScreen(
                             checked = settings.toolbar.showEmojiStrip,
                             onCheckedChange = { enabled ->
                                 settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
-                            }
-                        )
-                        ExpressiveSwitchRow(
-                            title = "Dedicated Number Row",
-                            subtitle = "Also keep 0–9 permanently above QWERTY (otherwise on Page 2 of second bar)",
-                            checked = settings.typing.showNumberRow,
-                            onCheckedChange = { enabled ->
-                                settingsRepository.update { it.copy(typing = it.typing.copy(showNumberRow = enabled)) }
                             }
                         )
                         Text(
@@ -1463,7 +1660,6 @@ fun AppearanceScreen(
                         theme = previewTheme,
                         fontStyle = settings.toolbar.activeFontStyle,
                         languageLabel = settings.activeLanguage.displayLabel,
-                        showNumberRow = settings.typing.showNumberRow,
                         overrideTypeface = previewTypeface,
                         backgroundBitmap = if (selectedPhotoUri != null) draftPhotoBitmap else null,
                         keyGapScale = settings.typing.keyGapScale,
@@ -2126,4 +2322,10 @@ private fun blendColorsArgb(c1: Int, c2: Int, ratio: Float): Int {
     val g = (((c1 ushr 8) and 0xFF) * inv + ((c2 ushr 8) and 0xFF) * t).toInt().coerceIn(0, 255)
     val b = ((c1 and 0xFF) * inv + (c2 and 0xFF) * t).toInt().coerceIn(0, 255)
     return (a shl 24) or (r shl 16) or (g shl 8) or b
+}
+
+private fun withAlpha(color: Int, opacity: Float): Int {
+    val baseAlpha = ((color ushr 24) and 0xFF)
+    val scaled = (baseAlpha * opacity.coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
+    return (color and 0x00FFFFFF) or (scaled shl 24)
 }

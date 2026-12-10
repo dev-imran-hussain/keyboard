@@ -2,6 +2,7 @@ package com.mykeyboard.ime
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -38,6 +39,7 @@ import com.mykeyboard.core.model.FontOption
 import com.mykeyboard.core.model.KeyCode
 import com.mykeyboard.core.model.KeyType
 import com.mykeyboard.core.model.KeyboardMode
+import com.mykeyboard.core.model.KeyboardState
 import com.mykeyboard.core.model.KeyboardThemeTokens
 import com.mykeyboard.core.model.LanguageId
 import com.mykeyboard.core.model.LayoutFormFactor
@@ -150,6 +152,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     private var glideShiftState: ShiftState = ShiftState.LOWERCASE
     private var lastSwipedToken: String = ""
     private var lastSwipedHasTrailingSpace: Boolean = false
+    private var customizePromptDialog: AlertDialog? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -492,6 +495,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 panelHost?.updateAdvancedModes(settings.advanced, effectiveIncognito)
                 panelHost?.updateEmojiSkinTone(settings.toolbar.defaultEmojiSkinTone, settings.typing.longPressDelayMs)
                 panelHost?.updateEmojiSizeScale(settings.toolbar.emojiSizeScale)
+                panelHost?.updateSizing(
+                    settings.typing.keyboardHeightScale,
+                    settings.typing.keyboardBottomPaddingDp
+                )
                 updateToolbarNow()
                 applyThemeAsync(theme, settings.rgbAnimationsEnabled && !settings.advanced.gamingModeEnabled)
                 panelHost?.updateSnippetsAndContacts(
@@ -583,6 +590,47 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             deps.onUserUnlocked()
         }
         applyEditorPolicy(info)
+        maybeShowCustomizePrompt()
+    }
+
+    /**
+     * First-time onboarding: an attractive "Customize your keyboard" popup with
+     * Customize (opens the app) and Later (dismisses) actions. Shown only once.
+     */
+    private fun maybeShowCustomizePrompt() {
+        if (deps.settingsRepository.settings.value.customizePromptShown) return
+        if (customizePromptDialog?.isShowing == true) return
+        // Mark immediately so this prompt can never appear a second time.
+        deps.settingsRepository.update { it.copy(customizePromptShown = true) }
+        runCatching {
+            customizePromptDialog = AlertDialog.Builder(this)
+                .setTitle("✨ Customize your keyboard")
+                .setMessage(
+                    "Make it yours! Pick themes, stylish fonts, top bar colors, " +
+                        "key sizes and smart AI suggestions in the app.\n\n" +
+                        "Tap Customize to open settings, or Later to start typing right away."
+                )
+                .setPositiveButton("Customize") { dialog, _ ->
+                    dialog.dismiss()
+                    openSettingsTab("themes")
+                }
+                .setNegativeButton("Later") { dialog, _ ->
+                    dialog.dismiss()
+                }
+                .setCancelable(true)
+                .create()
+            customizePromptDialog?.show()
+        }.onFailure {
+            customizePromptDialog = null
+        }
+    }
+
+    private fun dismissCustomizePrompt() {
+        val dialog = customizePromptDialog ?: return
+        customizePromptDialog = null
+        runCatching {
+            if (dialog.isShowing) dialog.dismiss()
+        }
     }
 
     override fun onUpdateSelection(
@@ -608,6 +656,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         activeAlternateOptions = emptyList()
         inlineSearchActive = false
         inlineSearchQuery = ""
+        dismissCustomizePrompt()
         stopVoiceListening()
         aiAssistantJob?.cancel()
         clearComposingState()
@@ -644,6 +693,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     override fun onDestroy() {
+        dismissCustomizePrompt()
         clipboardMonitor.destroy()
         stopVoiceListening()
         suggestionJob?.cancel()
@@ -724,7 +774,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 val committed = result.commitText
                 when {
                     result.isComposingActive && composing != null -> {
-                        inputController.setComposingText(composing, 1)
+                        // Show the styled composing word live (raw word stays in state).
+                        inputController.setComposingText(styleTypedText(composing, currentState), 1)
                         stateMachine.updateComposingWord(composing)
                         requestSuggestionsAsync(composing)
                     }
@@ -744,11 +795,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                                 forceNextWord = true
                             )
                         } else {
-                            val styled = if (!currentState.isPasswordField && currentState.activeLanguage == LanguageId.ENGLISH) {
-                                UnicodeFontStyler.transformText(committed, currentState.activeFontStyle)
-                            } else {
-                                committed
-                            }
+                            val styled = styleTypedText(committed, currentState)
                             inputController.commitText(styled, 1)
                             pendingShortcut = null
                             if (!currentState.isPasswordField) {
@@ -972,12 +1019,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             }
             val result = activeEngine().processCharacter(chosen, "", precedingChar)
             result.commitText?.let { rawText ->
-                val styled = if (!state.isPasswordField && state.activeLanguage == LanguageId.ENGLISH) {
-                    UnicodeFontStyler.transformText(rawText, state.activeFontStyle)
-                } else {
-                    rawText
-                }
-                inputController.commitText(styled, 1)
+                inputController.commitText(styleTypedText(rawText, state), 1)
             }
             val isLetter = chosen.length == 1 && chosen[0].isLetter()
             stateMachine.onCharacterCommitted(isLetter)
@@ -1109,11 +1151,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
             val topRaw = candidates.first().text
             val casedTop = applyGlideShift(topRaw, capturedShift)
-            val styledTop = if (snapshotState.activeLanguage == LanguageId.ENGLISH) {
-                UnicodeFontStyler.transformText(casedTop, snapshotState.activeFontStyle)
-            } else {
-                casedTop
-            }
+            val styledTop = styleTypedText(casedTop, snapshotState)
 
             if (snapshotState.composingWord.isNotEmpty()) {
                 inputController.finishComposingText()
@@ -1523,12 +1561,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
 
     override fun onCommitHandwritingCandidate(text: String) {
         val state = stateMachine.state.value
-        val output = if (!state.isPasswordField && state.activeLanguage == LanguageId.ENGLISH) {
-            UnicodeFontStyler.transformText(text, state.activeFontStyle)
-        } else {
-            text
-        }
-        inputController.commitText(output, 1)
+        inputController.commitText(styleTypedText(text, state), 1)
     }
 
     // --- Internal Logic ---
@@ -1818,13 +1851,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     private fun tryExpandShortcut(shortcut: CustomShortcutItem, trailingSpace: Boolean): Boolean {
-        val composing = stateMachine.state.value.composingWord
+        val currentState = stateMachine.state.value
+        val composing = currentState.composingWord
         if (composing.equals(shortcut.trigger, ignoreCase = true)) {
             inputController.setComposingText("", 1)
             inputController.finishComposingText()
             clearComposingState()
             val output = if (trailingSpace) "${shortcut.expansion} " else shortcut.expansion
-            inputController.commitText(output, 1)
+            inputController.commitText(styleTypedText(output, currentState), 1)
             pendingShortcut = null
             trackedCurrentToken = ""
             return true
@@ -1832,19 +1866,19 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         val before = inputController.getTextBeforeCursor(shortcut.trigger.length + 8)
         val nonSpaceToken = extractTrailingNonSpaceToken(before)
         val wordToken = extractTrailingToken(before)
-        val styledTrigger = UnicodeFontStyler.transformText(shortcut.trigger, stateMachine.state.value.activeFontStyle)
-        val deleteLen = when {
+        val styledTrigger = styleTypedText(shortcut.trigger, currentState)
+        val matchedToken = when {
             nonSpaceToken.equals(shortcut.trigger, ignoreCase = true) ||
-                nonSpaceToken.equals(styledTrigger, ignoreCase = true) -> nonSpaceToken.length
+                nonSpaceToken.equals(styledTrigger, ignoreCase = true) -> nonSpaceToken
             wordToken.equals(shortcut.trigger, ignoreCase = true) ||
-                wordToken.equals(styledTrigger, ignoreCase = true) -> wordToken.length
-            trackedCurrentToken.equals(shortcut.trigger, ignoreCase = true) -> trackedCurrentToken.length
-            else -> 0
+                wordToken.equals(styledTrigger, ignoreCase = true) -> wordToken
+            trackedCurrentToken.equals(shortcut.trigger, ignoreCase = true) -> trackedCurrentToken
+            else -> ""
         }
-        if (deleteLen <= 0) return false
-        inputController.deleteBeforeCursor(deleteLen)
+        if (matchedToken.isEmpty()) return false
+        inputController.deleteBeforeCursor(matchedToken.codePointCount(0, matchedToken.length))
         val output = if (trailingSpace) "${shortcut.expansion} " else shortcut.expansion
-        inputController.commitText(output, 1)
+        inputController.commitText(styleTypedText(output, currentState), 1)
         pendingShortcut = null
         trackedCurrentToken = ""
         return true
@@ -2228,7 +2262,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     inputController.finishComposingText()
                     clearComposingState()
                 } else {
-                    inputController.setComposingText(next, 1)
+                    inputController.setComposingText(styleTypedText(next, stateMachine.state.value), 1)
                     stateMachine.updateComposingWord(next)
                     requestSuggestionsAsync(next)
                 }
@@ -2247,6 +2281,19 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             isPasswordField = stateMachine.state.value.isPasswordField,
             forcedToken = trackedCurrentToken
         )
+    }
+
+    /**
+     * Applies the active Stylish Unicode font to outgoing text for every non-Hindi
+     * language (English + Hinglish) so the Fonts feature works consistently across
+     * key commits, composing text, suggestions, glide typing, shortcuts and voice.
+     * Devanagari and password fields are always left untouched.
+     */
+    private fun styleTypedText(text: String, state: KeyboardState): String {
+        if (text.isEmpty() || state.isPasswordField || state.activeLanguage == LanguageId.HINDI) {
+            return text
+        }
+        return UnicodeFontStyler.transformText(text, state.activeFontStyle)
     }
 
     private fun commitPendingHinglishBeforeDelimiter(delimiterAndComposing: String) {
@@ -2272,7 +2319,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         } else {
             composing
         }
-        inputController.commitText(chosen + delimiter, 1)
+        inputController.commitText(styleTypedText(chosen + delimiter, currentState), 1)
     }
 
     private fun applySuggestionChip(chip: SuggestionChip) {
@@ -2286,11 +2333,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             }
             return
         }
-        val finalChipText = if (state.activeLanguage == LanguageId.ENGLISH) {
-            UnicodeFontStyler.transformText(chip.text, state.activeFontStyle)
-        } else {
-            chip.text
-        }
+        val finalChipText = styleTypedText(chip.text, state)
+        // deleteBeforeCursor() takes a grapheme/code-point count; styled Unicode text
+        // uses surrogate pairs, so UTF-16 lengths must be converted first.
+        fun codePointCountOf(s: String): Int = s.codePointCount(0, s.length)
         val learningAllowed = deps.privacyController.activePolicy.value.allowLearningAndHistory
         val prevWordForLearn = if (learningAllowed) {
             val beforeCtx = inputController.getTextBeforeCursor(48)
@@ -2315,15 +2361,15 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             return
         }
         if (state.composingWord.isEmpty() && chip.sourceComposing.isNotEmpty()) {
-            val styledSource = UnicodeFontStyler.transformText(chip.sourceComposing, state.activeFontStyle)
+            val styledSource = styleTypedText(chip.sourceComposing, state)
             if (lastSwipedToken == chip.sourceComposing) {
                 val expectedSuffix = if (lastSwipedHasTrailingSpace) "$styledSource " else styledSource
                 val before = inputController.getTextBeforeCursor(expectedSuffix.length + 4)
                 val deleteCount = when {
-                    before.endsWith(expectedSuffix) -> expectedSuffix.length
-                    before.endsWith(styledSource) -> styledSource.length
-                    before.endsWith("${chip.sourceComposing} ") -> chip.sourceComposing.length + 1
-                    before.endsWith(chip.sourceComposing) -> chip.sourceComposing.length
+                    before.endsWith(expectedSuffix) -> codePointCountOf(expectedSuffix)
+                    before.endsWith(styledSource) -> codePointCountOf(styledSource)
+                    before.endsWith("${chip.sourceComposing} ") -> codePointCountOf(chip.sourceComposing) + 1
+                    before.endsWith(chip.sourceComposing) -> codePointCountOf(chip.sourceComposing)
                     else -> 0
                 }
                 lastSwipedToken = ""
@@ -2341,8 +2387,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             val before = inputController.getTextBeforeCursor(maxOf(chip.sourceComposing.length, styledSource.length) + 4)
             val token = extractTrailingToken(before)
             val deleteCount = when {
-                token == chip.sourceComposing || token == styledSource -> token.length
-                trackedCurrentToken == chip.sourceComposing -> trackedCurrentToken.length
+                token == chip.sourceComposing || token == styledSource -> codePointCountOf(token)
+                trackedCurrentToken == chip.sourceComposing -> codePointCountOf(trackedCurrentToken)
                 else -> 0
             }
             if (deleteCount > 0) {
@@ -2470,9 +2516,27 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             keyboardLanguage = state.activeLanguage,
             addedEntries = settings.ai.addedVoiceLanguages
         ).label
+        // Devanagari (Hindi) words may only be suggested when Hindi is actually active —
+        // either via the Hindi keyboard in Auto mode, or via an explicit suggestion
+        // language mode that includes Hindi. English / Hinglish never show pure Hindi.
+        val suggestionLangs = resolveSuggestionLanguages(
+            state.activeLanguage,
+            settings.ai.suggestionLanguageMode,
+            settings.ai.customSuggestionLanguages
+        )
+        val devanagariAllowed = if (settings.ai.suggestionLanguageMode == SuggestionLanguageMode.AUTO_KEYBOARD) {
+            state.activeLanguage == LanguageId.HINDI
+        } else {
+            LanguageId.HINDI in suggestionLangs
+        }
+        val visibleSuggestions = if (devanagariAllowed) {
+            latestSuggestions
+        } else {
+            latestSuggestions.filterNot { chip -> chip.text.any { it in 'ऀ'..'ॿ' } }
+        }
         toolbarView?.updateToolbar(
             newLanguage = state.activeLanguage,
-            newSuggestions = latestSuggestions,
+            newSuggestions = visibleSuggestions,
             newPanelMode = state.panelMode,
             numberPadActive = state.keyboardMode == KeyboardMode.NUMBER_PAD,
             passwordField = state.isPasswordField,

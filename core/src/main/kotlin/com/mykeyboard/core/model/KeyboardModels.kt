@@ -59,7 +59,7 @@ enum class ToolbarTool(
     EMOJI("emoji", "😊", "Emoji"),
     GIF("gif", "GIF", "GIFs"),
     CLIPBOARD("clipboard", "📋", "Clipboard"),
-    HANDWRITING("draw", "✍", "Draw"),
+    HANDWRITING("draw", "🖊️", "Draw"),
     SNIPPETS("snippets", "⚡", "Snippets"),
     TRANSLATE("translate", "文A", "Translate"),
     AI("ai", "✨", "AI Tools"),
@@ -624,7 +624,6 @@ data class LocalGifItem(
 )
 
 data class TypingPreferences(
-    val showNumberRow: Boolean = false,
     val keySizeScale: Float = 1.10f,
     val keyboardHeightScale: Float = 0.90f,
     val keyGapScale: Float = 1.00f,
@@ -638,6 +637,7 @@ data class TypingPreferences(
     val backspaceRepeatIntervalMs: Long = 55L,
     val showKeyPreviewPopup: Boolean = true,
     val swipeTypingEnabled: Boolean = true,
+    // Swipe-right-to-0-9 pad is a permanent feature (no settings toggle anymore).
     val swipeRightForNumbers: Boolean = true
 )
 
@@ -662,6 +662,11 @@ data class ToolbarPreferences(
     val toolbarGradientEnabled: Boolean = true,
     val toolbarGradientStartColor: Int? = null,
     val toolbarGradientEndColor: Int? = null,
+    val toolbarBackgroundOpacity: Float = 1.0f,
+    val topBarTextColor: Int? = null,
+    val secondBarHeightScale: Float = 1.0f,
+    val secondBarNumberTextScale: Float = 1.0f,
+    val secondBarNumberButtonScale: Float = 1.0f,
     val suggestionTextColor: Int? = null,
     val shortcutHighlightColor: Int = 0xFFFFB300.toInt()
 )
