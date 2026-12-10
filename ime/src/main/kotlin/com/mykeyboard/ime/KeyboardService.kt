@@ -15,6 +15,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.UserManager
+import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -86,6 +87,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -586,7 +588,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 panelHost?.updateEmojiSizeScale(settings.toolbar.emojiSizeScale)
                 panelHost?.updateSizing(
                     settings.typing.featureHubHeightScale,
-                    settings.typing.featureHubBottomPaddingDp
+                    // Feature Hub Bottom Padding option removed — pinned to the default.
+                    5f
                 )
                 updateToolbarNow()
                 applyThemeAsync(theme, settings.rgbAnimationsEnabled && !settings.advanced.gamingModeEnabled)
@@ -680,6 +683,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
         applyEditorPolicy(info)
         maybeShowCustomizePrompt()
+        // A clip held while the keyboard was closed gets its limit notice now.
+        pendingLimitClip?.let { held -> showClipboardLimitNotice(held, force = true) }
     }
 
     /**
@@ -710,12 +715,16 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
      * limit is already reached. Offers "Increase limit" (opens the app) and
      * "Clear old" (removes old clips, then keeps the new text).
      */
-    private fun showClipboardLimitNotice(newText: String) {
-        if (clipLimitBanner == null) {
-            // Keyboard not visible — there is no UI to show the notice on; store the
-            // clip normally (auto-evicts the oldest entry so nothing is lost).
-            serviceScope?.launch {
-                deps.clipboardRepository.saveEntry(content = newText)
+    private fun showClipboardLimitNotice(newText: String, force: Boolean = false) {
+        if (clipLimitBanner == null || (!force && !isInputViewShown)) {
+            // Keyboard is not on screen — hold the clip instead of silently saving
+            // it, and show the notice the next time the input view starts.
+            val older = pendingLimitClip
+            pendingLimitClip = newText
+            if (older != null && older != newText) {
+                serviceScope?.launch {
+                    deps.clipboardRepository.saveEntry(content = older)
+                }
             }
             return
         }
@@ -836,6 +845,12 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         themeLoadJob?.cancel()
         clipboardLoadJob?.cancel()
         aiAssistantJob?.cancel()
+        pendingLimitClip?.let { held ->
+            pendingLimitClip = null
+            runCatching {
+                runBlocking { deps.clipboardRepository.saveEntry(content = held) }
+            }
+        }
         serviceScope?.cancel()
         serviceScope = null
         toolbarView = null
@@ -2879,6 +2894,26 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             supportsGifContent = snapshot.supportsGifContent
         )
         evaluateIntelligenceForCursor(policy.isPasswordOrSensitive)
+
+        // Number / phone / PIN fields open the built-in number pad automatically.
+        // Must run after onStartSession, which resets the mode to ALPHA.
+        if (info != null) {
+            val inputType = info.inputType
+            val typeClass = inputType and InputType.TYPE_CLASS_MASK
+            val wantsNumberPad = typeClass == InputType.TYPE_CLASS_NUMBER ||
+                typeClass == InputType.TYPE_CLASS_PHONE ||
+                (typeClass == InputType.TYPE_CLASS_TEXT &&
+                    (inputType and InputType.TYPE_TEXT_VARIATION_MASK) ==
+                    InputType.TYPE_TEXT_VARIATION_PHONE)
+            val currentMode = stateMachine.state.value.keyboardMode
+            if (wantsNumberPad && currentMode != KeyboardMode.NUMBER_PAD) {
+                inlineSearchActive = false
+                inlineSearchQuery = ""
+                stateMachine.setKeyboardMode(KeyboardMode.NUMBER_PAD)
+            } else if (!wantsNumberPad && currentMode == KeyboardMode.NUMBER_PAD) {
+                stateMachine.setKeyboardMode(KeyboardMode.ALPHA)
+            }
+        }
     }
 
     private fun isUserUnlockedSafe(): Boolean {

@@ -1362,16 +1362,6 @@ fun AppearanceScreen(
                             }
                         )
                         ExpressiveSliderRow(
-                            title = "Feature Hub Bottom Padding",
-                            subtitle = "Bottom padding inside the Feature Hub panel",
-                            valueLabel = "${settings.typing.featureHubBottomPaddingDp.roundToInt()} dp",
-                            value = settings.typing.featureHubBottomPaddingDp,
-                            range = 0f..48f,
-                            onValueChange = { hubBottomDp ->
-                                settingsRepository.update { it.copy(typing = it.typing.copy(featureHubBottomPaddingDp = hubBottomDp)) }
-                            }
-                        )
-                        ExpressiveSliderRow(
                             title = "Key Spacing / Gap",
                             subtitle = "Adjust space between keys and rows across QWERTY, ?123, and =\\<",
                             valueLabel = "${(settings.typing.keyGapScale * 100).roundToInt()}%",
