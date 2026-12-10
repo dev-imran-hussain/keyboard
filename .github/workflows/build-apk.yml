@@ -72,18 +72,28 @@ jobs:
       - name: Verify release APKs (signature + no debug flags)
         if: always()
         run: |
-          set -euo pipefail
-          BT="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          set -uo pipefail
+          echo "::error::DIAG android_home=${ANDROID_HOME:-UNSET}"
+          BT="$(ls "${ANDROID_HOME:-/nonexistent}/build-tools" 2>/dev/null | sort -V | tail -1 || true)"
+          echo "::error::DIAG build-tools-bin=${BT:-NONE}"
           shopt -s nullglob
           RELEASE_APKS=(app/build/outputs/apk/release/*.apk)
-          if [ ${#RELEASE_APKS[@]} -eq 0 ]; then
-            echo "No release APKs produced"; exit 1
+          echo "::error::DIAG release-apks=${RELEASE_APKS[*]:-NONE}"
+          if [ ${#RELEASE_APKS[@]} -eq0 ]; then
+            echo "::error::No release APKs produced"
+            ls -laR app/build/outputs 2>&1 | sed 's/^/::error::/' | head -40
+            exit1
           fi
           for apk in "${RELEASE_APKS[@]}"; do
             echo "== Verifying ${apk}"
-            "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "${apk}"
-            if unzip -p "${apk}" AndroidManifest.xml | strings | grep -qE 'debuggable="true"|testOnly'; then
-              echo "FAIL: debug/testOnly flag present in ${apk}"; exit 1
+            if ! "${ANDROID_HOME}/build-tools/${BT}/apksigner" verify --verbose --print-certs "${apk}" 2>&1 | sed 's/^/::error::/'; then
+              echo "::error::apksigner FAILED for ${apk}"
+              exit1
+            fi
+            # grep without -q so the pipe never SIGPIPEs unzip (false positives).
+            if unzip -p "${apk}" AndroidManifest.xml | strings | grep -E 'debuggable="true"|testOnly' > /dev/null; then
+              echo "::error::debug/testOnly flag present in ${apk}"
+              exit1
             fi
             echo "OK: signed, not debuggable, not testOnly"
           done
@@ -91,13 +101,13 @@ jobs:
       - name: Collect APK artifacts
         if: always()
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p dist dist-release
-          find app/build/outputs/apk/debug -name '*.apk' -exec cp {} dist/ \;
-          find app/build/outputs/apk/release -name '*.apk' -exec cp {} dist-release/ \;
-          ls -lh dist/ dist-release/
-          test -n "$(ls -A dist/*.apk)"
-          test -n "$(ls -A dist-release/*.apk)"
+          find app/build/outputs/apk/debug -name '*.apk' -exec cp {} dist/ \; 2>&1 | sed 's/^/::error::/' || true
+          find app/build/outputs/apk/release -name '*.apk' -exec cp {} dist-release/ \; 2>&1 | sed 's/^/::error::/' || true
+          ls -lh dist/ dist-release/ 2>&1 | sed 's/^/::error::/'
+          if [ -z "$(ls -A dist/*.apk 2>/dev/null)" ]; then echo "::error::no debug APKs collected"; exit1; fi
+          if [ -z "$(ls -A dist-release/*.apk 2>/dev/null)" ]; then echo "::error::no release APKs collected"; exit1; fi
 
       # Publishes the APKs on a movable tag (apk-build) instead of a branch so the
       # source branches stay clean. The tag is force-updated on every run.
