@@ -143,9 +143,13 @@ class ProductivityPanelHost(
     private var handwritingCanvas: HandwritingCanvasView? = null
 
     // Mirrors the keyboard height / bottom-padding options so the Feature Hub and
-    // other panels scale together with the keyboard itself.
+    // other panels stay exactly equal to the keyboard itself.
     private var keyboardHeightScale: Float = 0.90f
     private var keyboardBottomPaddingDp: Float = 5.0f
+
+    // Exact measured height of the keyboard view, pushed by KeyboardService so the
+    // panel can match it pixel-for-pixel (always equal to the keyboard).
+    private var keyboardHeightPx: Int = 0
 
     init {
         orientation = VERTICAL
@@ -235,8 +239,8 @@ class ProductivityPanelHost(
 
         contentColumn = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(10), dp(4), dp(10), dp(8) + dp(keyboardBottomPaddingDp))
         }
+        applyContentBottomPadding()
         contentScroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(contentColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -396,33 +400,70 @@ class ProductivityPanelHost(
         keyboardHeightScale = clampedScale
         keyboardBottomPaddingDp = clampedPadding
         if (!changed) return
-        contentColumn.setPadding(dp(10), dp(4), dp(10), dp(8) + dp(keyboardBottomPaddingDp))
+        applyContentBottomPadding()
         if (activePanel != PanelMode.NONE) {
             updateAdaptiveContainerHeights()
             requestLayout()
         }
     }
 
+    /**
+     * Called by KeyboardService whenever the keyboard view is laid out so the panel
+     * height is always pixel-identical to the rendered keyboard height.
+     */
+    fun updateKeyboardHeightPx(px: Int) {
+        if (px <= 0 || px == keyboardHeightPx) return
+        keyboardHeightPx = px
+        if (activePanel != PanelMode.NONE) {
+            updateAdaptiveContainerHeights()
+            requestLayout()
+        }
+    }
+
+    /** Bottom padding is always exactly the Keyboard Bottom Padding option. */
+    private fun applyContentBottomPadding() {
+        val bottomPx = (keyboardBottomPaddingDp.coerceIn(0f, 48f) * density + 0.5f).toInt()
+        contentColumn.setPadding(dp(10), dp(4), dp(10), bottomPx)
+    }
+
+    private fun resolveKeyboardHeightPx(): Int {
+        if (keyboardHeightPx > 0) return keyboardHeightPx
+        // Fallback before the first keyboard layout: mirror KeyboardView.onMeasure.
+        val baseDp = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            182f
+        } else {
+            244f
+        }
+        val floatingScale = if (advancedModes.formFactor == LayoutFormFactor.FLOATING) 0.86f else 1.0f
+        return (baseDp * keyboardHeightScale * floatingScale * density).roundToInt().coerceAtLeast(96)
+    }
+
+    /** Makes a child absorb all vertical space left inside the fixed-height panel. */
+    private fun makeWeightedFill(child: View) {
+        val lp = child.layoutParams as? LayoutParams ?: return
+        if (lp.height != 0 || lp.weight != 1f) {
+            lp.height = 0
+            lp.weight = 1f
+            child.layoutParams = lp
+        }
+    }
+
     private fun updateAdaptiveContainerHeights() {
-        val baseHeightDp = when {
-            inlineSearchActive -> 118f
-            isCompactHeight() -> 156f
-            advancedModes.formFactor == LayoutFormFactor.FLOATING -> 204f
-            isWideViewport() -> 256f
-            else -> 244f
+        val targetPx = resolveKeyboardHeightPx()
+
+        // The Feature Hub (whole panel) always equals the keyboard height exactly.
+        (layoutParams as? LinearLayout.LayoutParams)?.let { hostLp ->
+            if (hostLp.height != targetPx) {
+                hostLp.height = targetPx
+                layoutParams = hostLp
+            }
         }
-        // Scale with the Keyboard Height option so the Feature Hub follows the keyboard size.
-        val targetHeightDp = (baseHeightDp * keyboardHeightScale).roundToInt().coerceAtLeast(96)
-        val scrollLp = contentScroll.layoutParams as LayoutParams
-        if (scrollLp.height != dp(targetHeightDp)) {
-            scrollLp.height = dp(targetHeightDp)
-            contentScroll.layoutParams = scrollLp
-        }
-        val emojiLp = emojiContainer.layoutParams as LayoutParams
-        if (emojiLp.height != dp(targetHeightDp)) {
-            emojiLp.height = dp(targetHeightDp)
-            emojiContainer.layoutParams = emojiLp
-        }
+
+        // Content regions fill the space that remains between header and dock so the
+        // panel total stays exactly targetPx.
+        makeWeightedFill(contentScroll)
+        makeWeightedFill(emojiContainer)
+        handwritingCanvas?.let { makeWeightedFill(it) }
     }
 
     private fun renderCurrentPanel() {
@@ -1498,19 +1539,16 @@ class ProductivityPanelHost(
     private fun renderHandwritingPanel() {
         handwritingCandidateStrip.visibility = View.VISIBLE
         rebuildHandwritingSuggestionStrip()
-        val canvasHeightDp = if (isCompactHeight()) 136 else 204
         val canvas = handwritingCanvas ?: HandwritingCanvasView(context) { strokes ->
             callbacks.onHandwritingStrokesChanged(strokes, handwritingLanguage)
         }.also {
             handwritingCanvas = it
             val bottomIdx = indexOfChild(bottomDivider).coerceAtLeast(1)
-            addView(it, bottomIdx, LayoutParams(LayoutParams.MATCH_PARENT, dp(canvasHeightDp)))
+            addView(it, bottomIdx, LayoutParams(LayoutParams.MATCH_PARENT, 0).apply { weight = 1f })
         }
-        val lp = canvas.layoutParams as? LayoutParams
-        if (lp != null && lp.height != dp(canvasHeightDp)) {
-            lp.height = dp(canvasHeightDp)
-            canvas.layoutParams = lp
-        }
+        // Canvas fills the remaining panel height so the total always equals the
+        // keyboard height (set in updateAdaptiveContainerHeights).
+        makeWeightedFill(canvas)
         canvas.setLanguage(handwritingLanguage)
         canvas.applyTheme(theme)
     }

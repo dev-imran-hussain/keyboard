@@ -247,6 +247,14 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             layoutManager = KeyboardLayoutManager(),
             callbacks = this
         )
+        // Keep the Feature Hub panel height pixel-identical to the keyboard height.
+        kbView.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val heightPx = bottom - top
+            if (heightPx > 0 && heightPx != (oldBottom - oldTop)) {
+                // post() so requestLayout never runs during an active layout pass.
+                panels.post { panels.updateKeyboardHeightPx(heightPx) }
+            }
+        }
 
         val handleTitle = TextView(this).apply {
             text = "☰ Drag Floating"
