@@ -30,7 +30,7 @@ jobs:
           set +e
           ./gradlew test --stacktrace 2>&1 | tee gradle-test.log
           code=${PIPESTATUS[0]}
-          if [ "$code" -ne0 ]; then
+          if [ "$code" -ne 0 ]; then
             grep -E "^e: |error:|FAILED|What went wrong|Caused by" -A2 gradle-test.log | head -80 | sed 's/^/::error::/'
             exit "$code"
           fi
@@ -64,9 +64,14 @@ jobs:
           set +e
           ./gradlew assembleDebug assembleRelease --stacktrace 2>&1 | tee gradle-assemble.log
           code=${PIPESTATUS[0]}
-          if [ "$code" -ne0 ]; then
+          echo "gradle-exit=${code}"
+          if [ "$code" -ne 0 ]; then
             grep -E "^e: |error:|FAILED|What went wrong|Caused by" -A2 gradle-assemble.log | head -80 | sed 's/^/::error::/'
             exit "$code"
+          fi
+          if [ ! -d app/build/outputs/apk ]; then
+            MSG="$( { echo "gradle-exit=${code} but outputs missing"; echo "--- log head ---"; head -25 gradle-assemble.log; echo "--- log tail ---"; tail -45 gradle-assemble.log; echo "--- app/build ---"; ls -la app/build 2>&1; } | tr '\n' '\001' | sed 's/\x01/%0A/g' )"
+            echo "::error::${MSG}"
           fi
 
       - name: Verify release APKs (signature + no debug flags)
@@ -79,7 +84,7 @@ jobs:
           shopt -s nullglob
           RELEASE_APKS=(app/build/outputs/apk/release/*.apk)
           echo "::error::DIAG release-apks=${RELEASE_APKS[*]:-NONE}"
-          if [ ${#RELEASE_APKS[@]} -eq0 ]; then
+          if [ ${#RELEASE_APKS[@]} -eq 0 ]; then
             echo "::error::No release APKs produced"
             ls -laR app/build/outputs 2>&1 | sed 's/^/::error::/' | head -40
             exit1
