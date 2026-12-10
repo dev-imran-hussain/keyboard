@@ -21,7 +21,13 @@ class ClipboardMonitor(
     context: Context,
     private val clipboardRepository: ClipboardRepository,
     private val privacyController: PrivacyController,
-    dispatchers: DispatcherProvider
+    dispatchers: DispatcherProvider,
+    /**
+     * Invoked (on a background thread) when a new clip cannot be stored without
+     * evicting an older one — i.e. the user's clipboard limit is already reached.
+     * The receiver decides what to tell the user and how to persist the text.
+     */
+    private val onClipboardAtLimit: ((String) -> Unit)? = null
 ) {
     private val appContext = context.applicationContext
     private val clipboardManager = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -74,7 +80,13 @@ class ClipboardMonitor(
 
         val contentType = if (!item.htmlText.isNullOrBlank()) "HTML_TEXT" else "TEXT"
         scope.launch {
-            clipboardRepository.saveEntry(content = text, contentType = contentType)
+            if (clipboardRepository.canAcceptWithoutEvicting(text)) {
+                clipboardRepository.saveEntry(content = text, contentType = contentType)
+            } else {
+                // Clipboard is full at the user's limit — let the service notify the
+                // user (increase limit / clear old clips) and hold the text.
+                onClipboardAtLimit?.invoke(text)
+            }
         }
     }
 

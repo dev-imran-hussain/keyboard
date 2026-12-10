@@ -133,6 +133,9 @@ interface ClipboardDao {
     @Query("SELECT COUNT(*) FROM clipboard_entries")
     fun observeTotalCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM clipboard_entries WHERE is_pinned = 0")
+    suspend fun countUnpinned(): Int
+
     @Query("SELECT COALESCE(MAX(updated_at), 0) FROM clipboard_entries")
     fun observeLatestUpdate(): Flow<Long>
 

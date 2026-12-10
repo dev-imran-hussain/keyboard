@@ -239,6 +239,10 @@ class ProductivityPanelHost(
         }
         contentScroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
+            // Stretch short content to the viewport so the content column's bottom
+            // padding (Feature Hub Bottom Padding option) always sits at the panel
+            // bottom and is actually visible.
+            isFillViewport = true
             addView(contentColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(248)))
