@@ -2899,12 +2899,9 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         // Must run after onStartSession, which resets the mode to ALPHA.
         if (info != null) {
             val inputType = info.inputType
-            val typeClass = inputType and InputType.TYPE_CLASS_MASK
+            val typeClass = inputType and InputType.TYPE_MASK_CLASS
             val wantsNumberPad = typeClass == InputType.TYPE_CLASS_NUMBER ||
-                typeClass == InputType.TYPE_CLASS_PHONE ||
-                (typeClass == InputType.TYPE_CLASS_TEXT &&
-                    (inputType and InputType.TYPE_TEXT_VARIATION_MASK) ==
-                    InputType.TYPE_TEXT_VARIATION_PHONE)
+                typeClass == InputType.TYPE_CLASS_PHONE
             val currentMode = stateMachine.state.value.keyboardMode
             if (wantsNumberPad && currentMode != KeyboardMode.NUMBER_PAD) {
                 inlineSearchActive = false
