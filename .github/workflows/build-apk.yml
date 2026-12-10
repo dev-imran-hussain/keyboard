@@ -26,20 +26,93 @@ jobs:
 
       - name: Run unit tests
         id: tests
-        run: ./gradlew test --stacktrace
+        run: |
+          set +e
+          ./gradlew test --stacktrace 2>&1 | tee gradle-test.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            grep -E "^e: |error:|FAILED|What went wrong|Caused by" -A2 gradle-test.log | head -80 | sed 's/^/::error::/'
+            exit "$code"
+          fi
 
-      - name: Assemble debug APK
+      # Play Protect requires a release (non-debug) build signed with a proper
+      # certificate. The keystore is generated per run and never committed.
+      - name: Generate release keystore
         if: always()
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          set -euo pipefail
+          STOREPASS="$(openssl rand -hex 16)"
+          keytool -genkeypair \
+            -keystore release.jks \
+            -alias mykeyboard \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$STOREPASS" -keypass "$STOREPASS" \
+            -dname "CN=MyKeyboard, OU=Keyboard, O=MyKeyboard, L=Indore, ST=Madhya Pradesh, C=IN" > /dev/null 2>&1
+          {
+            echo "export MYKEYBOARD_KEYSTORE_PATH=release.jks"
+            echo "export MYKEYBOARD_KEYSTORE_PASSWORD=${STOREPASS}"
+            echo "export MYKEYBOARD_KEY_ALIAS=mykeyboard"
+            echo "export MYKEYBOARD_KEY_PASSWORD=${STOREPASS}"
+          } > .signing.env
+          echo "Release keystore generated."
+
+      - name: Assemble debug + release APKs
+        if: always()
+        run: |
+          set -euo pipefail
+          source .signing.env
+          set +e
+          ./gradlew assembleDebug assembleRelease --stacktrace 2>&1 | tee gradle-assemble.log
+          code=${PIPESTATUS[0]}
+          echo "gradle-exit=${code}"
+          if [ "$code" -ne 0 ]; then
+            grep -E "^e: |error:|FAILED|What went wrong|Caused by" -A2 gradle-assemble.log | head -80 | sed 's/^/::error::/'
+            exit "$code"
+          fi
+          if [ ! -d app/build/outputs/apk ]; then
+            MSG="$( { echo "gradle-exit=${code} but outputs missing"; echo "--- log head ---"; head -25 gradle-assemble.log; echo "--- log tail ---"; tail -45 gradle-assemble.log; echo "--- app/build ---"; ls -la app/build 2>&1; } | tr '\n' '\001' | sed 's/\x01/%0A/g' )"
+            echo "::error::${MSG}"
+          fi
+
+      - name: Verify release APKs (signature + no debug flags)
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "::error::DIAG android_home=${ANDROID_HOME:-UNSET}"
+          BT="$(ls "${ANDROID_HOME:-/nonexistent}/build-tools" 2>/dev/null | sort -V | tail -1 || true)"
+          echo "::error::DIAG build-tools-bin=${BT:-NONE}"
+          shopt -s nullglob
+          RELEASE_APKS=(app/build/outputs/apk/release/*.apk)
+          echo "::error::DIAG release-apks=${RELEASE_APKS[*]:-NONE}"
+          if [ ${#RELEASE_APKS[@]} -eq 0 ]; then
+            echo "::error::No release APKs produced"
+            ls -laR app/build/outputs 2>&1 | sed 's/^/::error::/' | head -40
+            exit1
+          fi
+          for apk in "${RELEASE_APKS[@]}"; do
+            echo "== Verifying ${apk}"
+            if ! "${ANDROID_HOME}/build-tools/${BT}/apksigner" verify --verbose --print-certs "${apk}" 2>&1 | sed 's/^/::error::/'; then
+              echo "::error::apksigner FAILED for ${apk}"
+              exit1
+            fi
+            # grep without -q so the pipe never SIGPIPEs unzip (false positives).
+            if unzip -p "${apk}" AndroidManifest.xml | strings | grep -E 'debuggable="true"|testOnly' > /dev/null; then
+              echo "::error::debug/testOnly flag present in ${apk}"
+              exit1
+            fi
+            echo "OK: signed, not debuggable, not testOnly"
+          done
 
       - name: Collect APK artifacts
         if: always()
         run: |
-          set -euo pipefail
-          mkdir -p dist
-          find app/build/outputs/apk -name '*.apk' -exec cp {} dist/ \;
-          ls -lh dist/
-          test -n "$(ls -A dist/*.apk)"
+          set -uo pipefail
+          mkdir -p dist dist-release
+          find app/build/outputs/apk/debug -name '*.apk' -exec cp {} dist/ \; 2>&1 | sed 's/^/::error::/' || true
+          find app/build/outputs/apk/release -name '*.apk' -exec cp {} dist-release/ \; 2>&1 | sed 's/^/::error::/' || true
+          ls -lh dist/ dist-release/ 2>&1 | sed 's/^/::error::/'
+          if [ -z "$(ls -A dist/*.apk 2>/dev/null)" ]; then echo "::error::no debug APKs collected"; exit1; fi
+          if [ -z "$(ls -A dist-release/*.apk 2>/dev/null)" ]; then echo "::error::no release APKs collected"; exit1; fi
 
       # Publishes the APKs on a movable tag (apk-build) instead of a branch so the
       # source branches stay clean. The tag is force-updated on every run.
@@ -51,7 +124,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git checkout --orphan apk-delivery
           git rm -rf --cached . > /dev/null 2>&1 || true
-          git add -f dist/*.apk
+          git add -f dist/*.apk dist-release/*.apk
           git commit -m "Build APKs for ${{ github.sha }}"
           git tag -f apk-build
           git push origin apk-build --force

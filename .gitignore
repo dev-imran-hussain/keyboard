@@ -16,3 +16,7 @@ captures/
 *.keystore
 keystore.properties
 !gradle/wrapper/gradle-wrapper.jar
+
+# CI signing artifacts
+release.jks
+.signing.env

@@ -18,6 +18,12 @@ interface ClipboardRepository {
     val changesSignal: Flow<Long>
     suspend fun loadPage(query: String, limit: Int, offset: Int): List<ClipboardItem>
     suspend fun saveEntry(content: String, contentType: String = "TEXT"): Boolean
+    /**
+     * True when [content] can be stored without evicting an old clip: either it is a
+     * duplicate (refresh only) or the unpinned count is still below the user's
+     * clipboard limit. False means saving it would push out an older entry.
+     */
+    suspend fun canAcceptWithoutEvicting(content: String): Boolean
     suspend fun setPinned(id: Long, pinned: Boolean)
     suspend fun deleteEntry(id: Long)
     suspend fun clearUnpinned()
@@ -69,6 +75,15 @@ class InMemoryClipboardRepository(
         }
         _changes.value++
         return true
+    }
+
+    override suspend fun canAcceptWithoutEvicting(content: String): Boolean {
+        val policy = settingsRepository.settings.value.clipboard
+        if (!policy.enabled || content.isBlank()) return true
+        val normalized = truncateToMaxUtf8Bytes(content, policy.maxEntryBytes)
+        val hash = sha256Hex(normalized)
+        if (entries.any { it.contentHash == hash }) return true
+        return entries.count { !it.isPinned } < policy.maxUnpinnedEntries
     }
 
     override suspend fun setPinned(id: Long, pinned: Boolean) {
@@ -168,6 +183,18 @@ class RoomClipboardRepository(
                 pruneInternal(policy.maxUnpinnedEntries, policy.retentionDays, now)
             }
             true
+        }
+
+    override suspend fun canAcceptWithoutEvicting(content: String): Boolean =
+        withContext(dispatchers.io) {
+            if (!isUserUnlocked()) return@withContext true
+            val policy = settingsRepository.settings.value.clipboard
+            if (!policy.enabled || content.isBlank()) return@withContext true
+            val normalized = truncateToMaxUtf8Bytes(content, policy.maxEntryBytes)
+            val hash = sha256Hex(normalized)
+            val dao = databaseProvider().clipboardDao()
+            if (dao.getByHash(hash) != null) return@withContext true
+            dao.countUnpinned() < policy.maxUnpinnedEntries
         }
 
     override suspend fun setPinned(id: Long, pinned: Boolean) = withContext(dispatchers.io) {

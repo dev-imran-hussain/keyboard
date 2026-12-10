@@ -629,6 +629,10 @@ data class TypingPreferences(
     val keyGapScale: Float = 1.00f,
     val keyPopupSizeScale: Float = 1.00f,
     val keyboardBottomPaddingDp: Float = 5.0f,
+    // Independent Feature Hub (productivity panel) sizing options, kept next to the
+    // keyboard height/padding options in the app UI.
+    val featureHubHeightScale: Float = 1.00f,
+    val featureHubBottomPaddingDp: Float = 5.0f,
     val hapticEnabled: Boolean = true,
     val hapticIntensity: Float = 0.6f,
     val soundEnabled: Boolean = false,

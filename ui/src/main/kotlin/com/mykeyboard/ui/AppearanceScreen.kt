@@ -85,7 +85,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mykeyboard.core.model.EmojiSkinTone
 import com.mykeyboard.core.model.FontOption
 import com.mykeyboard.core.model.KeyStyle
 import com.mykeyboard.core.model.StylishFontStyle
@@ -1333,21 +1332,12 @@ fun AppearanceScreen(
                         )
                         ExpressiveSliderRow(
                             title = "Keyboard Height",
+                            subtitle = "Height of the keyboard itself",
                             valueLabel = "${(settings.typing.keyboardHeightScale * 100).roundToInt()}%",
                             value = settings.typing.keyboardHeightScale,
                             range = 0.50f..1.45f,
                             onValueChange = { heightScale ->
                                 settingsRepository.update { it.copy(typing = it.typing.copy(keyboardHeightScale = heightScale)) }
-                            }
-                        )
-                        ExpressiveSliderRow(
-                            title = "Key Spacing / Gap",
-                            subtitle = "Adjust space between keys and rows across QWERTY, ?123, and =\\<",
-                            valueLabel = "${(settings.typing.keyGapScale * 100).roundToInt()}%",
-                            value = settings.typing.keyGapScale,
-                            range = 0.35f..2.20f,
-                            onValueChange = { gapScale ->
-                                settingsRepository.update { it.copy(typing = it.typing.copy(keyGapScale = gapScale)) }
                             }
                         )
                         ExpressiveSliderRow(
@@ -1358,6 +1348,26 @@ fun AppearanceScreen(
                             range = 0f..48f,
                             onValueChange = { bottomDp ->
                                 settingsRepository.update { it.copy(typing = it.typing.copy(keyboardBottomPaddingDp = bottomDp)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Feature Hub Height",
+                            subtitle = "Height of the Feature Hub / productivity panel",
+                            valueLabel = "${(settings.typing.featureHubHeightScale * 100).roundToInt()}%",
+                            value = settings.typing.featureHubHeightScale,
+                            range = 0.50f..1.45f,
+                            onValueChange = { hubScale ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(featureHubHeightScale = hubScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Key Spacing / Gap",
+                            subtitle = "Adjust space between keys and rows across QWERTY, ?123, and =\\<",
+                            valueLabel = "${(settings.typing.keyGapScale * 100).roundToInt()}%",
+                            value = settings.typing.keyGapScale,
+                            range = 0.35f..2.20f,
+                            onValueChange = { gapScale ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(keyGapScale = gapScale)) }
                             }
                         )
                         ExpressiveSwitchRow(
@@ -1541,44 +1551,6 @@ fun AppearanceScreen(
                                 settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
                             }
                         )
-                        Text(
-                            text = "Default Emoji Skin Tone",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            EmojiSkinTone.entries.forEach { tone ->
-                                val selected = settings.toolbar.defaultEmojiSkinTone == tone
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        settingsRepository.update {
-                                            it.copy(toolbar = it.toolbar.copy(defaultEmojiSkinTone = tone))
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .background(
-                                                    color = androidx.compose.ui.graphics.Color(tone.swatchColor),
-                                                    shape = RoundedCornerShape(50)
-                                                )
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = MaterialTheme.colorScheme.outline,
-                                                    shape = RoundedCornerShape(50)
-                                                )
-                                        )
-                                    },
-                                    label = { Text(tone.label) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                )
-                            }
-                        }
                     }
                 }
             }

@@ -2,7 +2,6 @@ package com.mykeyboard.ime
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,7 +12,10 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
 import android.os.UserManager
+import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -85,6 +87,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -152,7 +155,17 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     private var glideShiftState: ShiftState = ShiftState.LOWERCASE
     private var lastSwipedToken: String = ""
     private var lastSwipedHasTrailingSpace: Boolean = false
-    private var customizePromptDialog: AlertDialog? = null
+    private var customizePromptLaunchRequested: Boolean = false
+    // Services have no runOnUiThread — post main-thread work through this handler.
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var clipLimitBanner: LinearLayout? = null
+    private var clipLimitMessage: TextView? = null
+    private var clipLimitIncreaseBtn: TextView? = null
+    private var pendingLimitClip: String? = null
+    private val clipLimitHideRunnable = Runnable {
+        flushPendingLimitClip()
+        clipLimitBanner?.visibility = View.GONE
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -164,7 +177,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             context = this,
             clipboardRepository = deps.clipboardRepository,
             privacyController = deps.privacyController,
-            dispatchers = deps.dispatchers
+            dispatchers = deps.dispatchers,
+            onClipboardAtLimit = { text -> mainHandler.post { showClipboardLimitNotice(text) } }
         )
         clipboardMonitor.start()
     }
@@ -275,6 +289,72 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             })
         }
 
+        // In-keyboard notice shown when a copy arrives at the clipboard limit.
+        val clipBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(0xF024272E.toInt())
+                cornerRadius = 14f * density
+            }
+            setPadding(
+                (12f * density).toInt(),
+                (8f * density).toInt(),
+                (8f * density).toInt(),
+                (8f * density).toInt()
+            )
+        }
+        val clipMsg = TextView(this).apply {
+            text = "📋 Clipboard limit reached"
+            setTextColor(0xFFE8EAED.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            maxLines = 2
+        }
+        clipBanner.addView(
+            clipMsg,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        fun makeClipAction(label: String, bg: Int, onClick: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                setTextColor(0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                minHeight = (34f * density).toInt()
+                setPadding((12f * density).toInt(), 0, (12f * density).toInt(), 0)
+                background = GradientDrawable().apply {
+                    setColor(bg)
+                    cornerRadius = 17f * density
+                }
+                setOnClickListener { onClick() }
+            }
+        val clipIncrease = makeClipAction("Increase limit", 0xFF3B6FF6.toInt()) {
+            hideClipLimitBanner(savePending = true)
+            openSettingsTab("productivity")
+        }
+        clipBanner.addView(
+            clipIncrease,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = (8f * density).toInt() }
+        )
+        val clipClear = makeClipAction("Clear old", 0xFF444A57.toInt()) {
+            clearOldClipsAndKeepNewest()
+        }
+        clipBanner.addView(
+            clipClear,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = (8f * density).toInt() }
+        )
+        clipLimitBanner = clipBanner
+        clipLimitMessage = clipMsg
+        clipLimitIncreaseBtn = clipIncrease
+
         val cardWrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(
@@ -290,6 +370,17 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
+            )
+            addView(
+                clipBanner,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    leftMargin = (10f * density).toInt()
+                    rightMargin = (10f * density).toInt()
+                    topMargin = (2f * density).toInt()
+                }
             )
             addView(
                 panels,
@@ -496,8 +587,9 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 panelHost?.updateEmojiSkinTone(settings.toolbar.defaultEmojiSkinTone, settings.typing.longPressDelayMs)
                 panelHost?.updateEmojiSizeScale(settings.toolbar.emojiSizeScale)
                 panelHost?.updateSizing(
-                    settings.typing.keyboardHeightScale,
-                    settings.typing.keyboardBottomPaddingDp
+                    settings.typing.featureHubHeightScale,
+                    // Feature Hub Bottom Padding option removed — pinned to the default.
+                    5f
                 )
                 updateToolbarNow()
                 applyThemeAsync(theme, settings.rgbAnimationsEnabled && !settings.advanced.gamingModeEnabled)
@@ -591,45 +683,96 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         }
         applyEditorPolicy(info)
         maybeShowCustomizePrompt()
+        // A clip held while the keyboard was closed gets its limit notice now.
+        pendingLimitClip?.let { held -> showClipboardLimitNotice(held, force = true) }
     }
 
     /**
-     * First-time onboarding: an attractive "Customize your keyboard" popup with
-     * Customize (opens the app) and Later (dismisses) actions. Shown only once.
+     * First-time onboarding: launches the translucent CustomizePromptActivity which
+     * shows an attractive "Customize your keyboard" popup with Customize (opens the
+     * app) and Later (dismisses) actions. Shown only once per install — the flag is
+     * persisted by the activity after the popup is actually visible.
      */
     private fun maybeShowCustomizePrompt() {
         if (deps.settingsRepository.settings.value.customizePromptShown) return
-        if (customizePromptDialog?.isShowing == true) return
-        // Mark immediately so this prompt can never appear a second time.
-        deps.settingsRepository.update { it.copy(customizePromptShown = true) }
-        runCatching {
-            customizePromptDialog = AlertDialog.Builder(this)
-                .setTitle("✨ Customize your keyboard")
-                .setMessage(
-                    "Make it yours! Pick themes, stylish fonts, top bar colors, " +
-                        "key sizes and smart AI suggestions in the app.\n\n" +
-                        "Tap Customize to open settings, or Later to start typing right away."
-                )
-                .setPositiveButton("Customize") { dialog, _ ->
-                    dialog.dismiss()
-                    openSettingsTab("themes")
+        if (customizePromptLaunchRequested) return
+        customizePromptLaunchRequested = true
+        val launched = runCatching {
+            startActivity(
+                Intent().apply {
+                    setClassName(packageName, "com.mykeyboard.ui.CustomizePromptActivity")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                .setNegativeButton("Later") { dialog, _ ->
-                    dialog.dismiss()
-                }
-                .setCancelable(true)
-                .create()
-            customizePromptDialog?.show()
-        }.onFailure {
-            customizePromptDialog = null
+            )
+        }.isSuccess
+        if (!launched) {
+            customizePromptLaunchRequested = false
         }
     }
 
-    private fun dismissCustomizePrompt() {
-        val dialog = customizePromptDialog ?: return
-        customizePromptDialog = null
-        runCatching {
-            if (dialog.isShowing) dialog.dismiss()
+    /**
+     * Shown inside the keyboard when a new copy arrives while the user's clipboard
+     * limit is already reached. Offers "Increase limit" (opens the app) and
+     * "Clear old" (removes old clips, then keeps the new text).
+     */
+    private fun showClipboardLimitNotice(newText: String, force: Boolean = false) {
+        if (clipLimitBanner == null || (!force && !isInputViewShown)) {
+            // Keyboard is not on screen — hold the clip instead of silently saving
+            // it, and show the notice the next time the input view starts.
+            val older = pendingLimitClip
+            pendingLimitClip = newText
+            if (older != null && older != newText) {
+                serviceScope?.launch {
+                    deps.clipboardRepository.saveEntry(content = older)
+                }
+            }
+            return
+        }
+        // Never lose an earlier held clip — store it first (auto-evicts oldest).
+        flushPendingLimitClip()
+        pendingLimitClip = newText
+        val limit = deps.settingsRepository.settings.value.clipboard.maxUnpinnedEntries
+        val atMax = limit >= 200
+        clipLimitMessage?.text = if (atMax) {
+            "📋 Clipboard limit is full ($limit). Clear old clips to copy the new text."
+        } else {
+            "📋 Clipboard limit reached ($limit). Increase limit or clear old clips to keep copying."
+        }
+        clipLimitIncreaseBtn?.visibility = if (atMax) View.GONE else View.VISIBLE
+        clipLimitBanner?.let { banner ->
+            banner.visibility = View.VISIBLE
+            banner.removeCallbacks(clipLimitHideRunnable)
+            banner.postDelayed(clipLimitHideRunnable, 12_000L)
+        }
+    }
+
+    private fun flushPendingLimitClip() {
+        val pending = pendingLimitClip ?: return
+        pendingLimitClip = null
+        serviceScope?.launch {
+            deps.clipboardRepository.saveEntry(content = pending)
+        }
+    }
+
+    private fun hideClipLimitBanner(savePending: Boolean) {
+        clipLimitBanner?.removeCallbacks(clipLimitHideRunnable)
+        clipLimitBanner?.visibility = View.GONE
+        if (savePending) flushPendingLimitClip()
+    }
+
+    private fun clearOldClipsAndKeepNewest() {
+        clipLimitBanner?.removeCallbacks(clipLimitHideRunnable)
+        clipLimitBanner?.visibility = View.GONE
+        val pending = pendingLimitClip
+        pendingLimitClip = null
+        serviceScope?.launch {
+            deps.clipboardRepository.clearUnpinned()
+            if (pending != null) {
+                deps.clipboardRepository.saveEntry(content = pending)
+            }
+            mainHandler.post {
+                Toast.makeText(this@KeyboardService, "Old clipboard clips cleared", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -656,7 +799,9 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         activeAlternateOptions = emptyList()
         inlineSearchActive = false
         inlineSearchQuery = ""
-        dismissCustomizePrompt()
+        flushPendingLimitClip()
+        clipLimitBanner?.removeCallbacks(clipLimitHideRunnable)
+        clipLimitBanner?.visibility = View.GONE
         stopVoiceListening()
         aiAssistantJob?.cancel()
         clearComposingState()
@@ -693,7 +838,6 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     override fun onDestroy() {
-        dismissCustomizePrompt()
         clipboardMonitor.destroy()
         stopVoiceListening()
         suggestionJob?.cancel()
@@ -701,6 +845,12 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         themeLoadJob?.cancel()
         clipboardLoadJob?.cancel()
         aiAssistantJob?.cancel()
+        pendingLimitClip?.let { held ->
+            pendingLimitClip = null
+            runCatching {
+                runBlocking { deps.clipboardRepository.saveEntry(content = held) }
+            }
+        }
         serviceScope?.cancel()
         serviceScope = null
         toolbarView = null
@@ -2744,6 +2894,23 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             supportsGifContent = snapshot.supportsGifContent
         )
         evaluateIntelligenceForCursor(policy.isPasswordOrSensitive)
+
+        // Number / phone / PIN fields open the built-in number pad automatically.
+        // Must run after onStartSession, which resets the mode to ALPHA.
+        if (info != null) {
+            val inputType = info.inputType
+            val typeClass = inputType and InputType.TYPE_MASK_CLASS
+            val wantsNumberPad = typeClass == InputType.TYPE_CLASS_NUMBER ||
+                typeClass == InputType.TYPE_CLASS_PHONE
+            val currentMode = stateMachine.state.value.keyboardMode
+            if (wantsNumberPad && currentMode != KeyboardMode.NUMBER_PAD) {
+                inlineSearchActive = false
+                inlineSearchQuery = ""
+                stateMachine.setKeyboardMode(KeyboardMode.NUMBER_PAD)
+            } else if (!wantsNumberPad && currentMode == KeyboardMode.NUMBER_PAD) {
+                stateMachine.setKeyboardMode(KeyboardMode.ALPHA)
+            }
+        }
     }
 
     private fun isUserUnlockedSafe(): Boolean {

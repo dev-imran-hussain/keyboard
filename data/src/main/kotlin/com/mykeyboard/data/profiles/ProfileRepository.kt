@@ -190,6 +190,8 @@ internal fun KeyboardProfile.toEntity(): KeyboardProfileEntity {
     val json = JSONObject().apply {
         put("keySizeScale", typing.keySizeScale.toDouble())
         put("keyboardHeightScale", typing.keyboardHeightScale.toDouble())
+        put("featureHubHeightScale", typing.featureHubHeightScale.toDouble())
+        put("featureHubBottomPaddingDp", typing.featureHubBottomPaddingDp.toDouble())
         put("hapticEnabled", typing.hapticEnabled)
         put("hapticIntensity", typing.hapticIntensity.toDouble())
         put("soundEnabled", typing.soundEnabled)
@@ -218,6 +220,8 @@ internal fun KeyboardProfileEntity.toModel(): KeyboardProfile {
     val typing = TypingPreferences(
         keySizeScale = obj.optDouble("keySizeScale", 1.0).toFloat(),
         keyboardHeightScale = obj.optDouble("keyboardHeightScale", 1.0).toFloat(),
+        featureHubHeightScale = obj.optDouble("featureHubHeightScale", 1.0).toFloat(),
+        featureHubBottomPaddingDp = obj.optDouble("featureHubBottomPaddingDp", 5.0).toFloat(),
         hapticEnabled = obj.optBoolean("hapticEnabled", true),
         hapticIntensity = obj.optDouble("hapticIntensity", 0.6).toFloat(),
         soundEnabled = obj.optBoolean("soundEnabled", false),
