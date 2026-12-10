@@ -188,7 +188,6 @@ class RoomProfileRepository(
 
 internal fun KeyboardProfile.toEntity(): KeyboardProfileEntity {
     val json = JSONObject().apply {
-        put("showNumberRow", typing.showNumberRow)
         put("keySizeScale", typing.keySizeScale.toDouble())
         put("keyboardHeightScale", typing.keyboardHeightScale.toDouble())
         put("hapticEnabled", typing.hapticEnabled)
@@ -217,7 +216,6 @@ internal fun KeyboardProfileEntity.toModel(): KeyboardProfile {
     val obj = JSONObject(settingsJson)
     val parsedLang = LanguageId.entries.firstOrNull { it.bcp47 == language } ?: LanguageId.ENGLISH
     val typing = TypingPreferences(
-        showNumberRow = obj.optBoolean("showNumberRow", true),
         keySizeScale = obj.optDouble("keySizeScale", 1.0).toFloat(),
         keyboardHeightScale = obj.optDouble("keyboardHeightScale", 1.0).toFloat(),
         hapticEnabled = obj.optBoolean("hapticEnabled", true),

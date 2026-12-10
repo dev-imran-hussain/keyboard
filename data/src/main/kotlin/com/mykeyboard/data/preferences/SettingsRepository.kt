@@ -53,12 +53,12 @@ data class BasicKeyboardSettings(
     val toolbar: ToolbarPreferences = ToolbarPreferences(),
     val dateFormatPreset: DateFormatPreset = DateFormatPreset.MEDIUM_DATE,
     val timeFormatPreset: DateFormatPreset = DateFormatPreset.TIME_12,
-    val incognitoMode: Boolean = false
+    val incognitoMode: Boolean = false,
+    val customizePromptShown: Boolean = false
 ) {
     val activeLanguage: LanguageId get() = language.activeLanguage
     val enabledLanguages: List<LanguageId> get() = language.enabledLanguages
     val hinglishAutoConvertOnSpace: Boolean get() = language.hinglishAutoConvertOnSpace
-    val showNumberRow: Boolean get() = typing.showNumberRow
     val keySizeScale: Float get() = typing.keySizeScale
     val keyboardHeightScale: Float get() = typing.keyboardHeightScale
     val hapticEnabled: Boolean get() = typing.hapticEnabled
@@ -137,7 +137,6 @@ class DataStoreSettingsRepository(
                     prefs[KEY_LANGUAGE] = updated.language.activeLanguage.bcp47
                     prefs[KEY_ENABLED_LANGUAGES] = updated.language.enabledLanguages.joinToString(",") { it.bcp47 }
                     prefs[KEY_HINGLISH_SPACE_CONVERT] = updated.language.hinglishAutoConvertOnSpace
-                    prefs[KEY_SHOW_NUMBER_ROW] = updated.typing.showNumberRow
                     prefs[KEY_KEY_SIZE_SCALE] = updated.typing.keySizeScale
                     prefs[KEY_HEIGHT_SCALE] = updated.typing.keyboardHeightScale
                     prefs[KEY_KEY_GAP_SCALE] = updated.typing.keyGapScale
@@ -153,6 +152,13 @@ class DataStoreSettingsRepository(
                     prefs[KEY_SWIPE_TYPING_ENABLED] = updated.typing.swipeTypingEnabled
                     prefs[KEY_SWIPE_RIGHT_NUMBERS] = updated.typing.swipeRightForNumbers
                     prefs[KEY_TOP_BAR_TOOLS] = updated.toolbar.topBarTools.joinToString(",") { it.id }
+                    prefs[KEY_TOOLBAR_OPACITY] = updated.toolbar.toolbarBackgroundOpacity
+                    val topText = updated.toolbar.topBarTextColor
+                    if (topText != null) prefs[KEY_TOP_BAR_TEXT_COLOR] = topText else prefs.remove(KEY_TOP_BAR_TEXT_COLOR)
+                    prefs[KEY_SECOND_BAR_HEIGHT_SCALE] = updated.toolbar.secondBarHeightScale
+                    prefs[KEY_SECOND_BAR_NUM_TEXT_SCALE] = updated.toolbar.secondBarNumberTextScale
+                    prefs[KEY_SECOND_BAR_NUM_BTN_SCALE] = updated.toolbar.secondBarNumberButtonScale
+                    prefs[KEY_CUSTOMIZE_PROMPT_SHOWN] = updated.customizePromptShown
                     prefs[KEY_SHOW_EMOJI_STRIP] = updated.toolbar.showEmojiStrip
                     prefs[KEY_STYLISH_FONT] = updated.toolbar.activeFontStyle.id
                     prefs[KEY_EMOJI_SKIN_TONE] = updated.toolbar.defaultEmojiSkinTone.id
@@ -243,7 +249,6 @@ class DataStoreSettingsRepository(
             hinglishAutoConvertOnSpace = this[KEY_HINGLISH_SPACE_CONVERT] ?: false
         )
         val typing = TypingPreferences(
-            showNumberRow = this[KEY_SHOW_NUMBER_ROW] ?: false,
             keySizeScale = (this[KEY_KEY_SIZE_SCALE] ?: 1.10f).coerceIn(0.85f, 1.50f),
             keyboardHeightScale = (this[KEY_HEIGHT_SCALE] ?: 0.90f).coerceIn(0.50f, 1.45f),
             keyGapScale = (this[KEY_KEY_GAP_SCALE] ?: 1.00f).coerceIn(0.35f, 2.20f),
@@ -282,6 +287,11 @@ class DataStoreSettingsRepository(
             toolbarGradientEnabled = this[KEY_TOOLBAR_GRADIENT_ENABLED] ?: true,
             toolbarGradientStartColor = this[KEY_TOOLBAR_GRADIENT_START],
             toolbarGradientEndColor = this[KEY_TOOLBAR_GRADIENT_END],
+            toolbarBackgroundOpacity = (this[KEY_TOOLBAR_OPACITY] ?: 1.0f).coerceIn(0.25f, 1.0f),
+            topBarTextColor = this[KEY_TOP_BAR_TEXT_COLOR],
+            secondBarHeightScale = (this[KEY_SECOND_BAR_HEIGHT_SCALE] ?: 1.0f).coerceIn(0.70f, 1.50f),
+            secondBarNumberTextScale = (this[KEY_SECOND_BAR_NUM_TEXT_SCALE] ?: 1.0f).coerceIn(0.70f, 1.40f),
+            secondBarNumberButtonScale = (this[KEY_SECOND_BAR_NUM_BTN_SCALE] ?: 1.0f).coerceIn(0.70f, 1.40f),
             suggestionTextColor = this[KEY_SUGGESTION_TEXT_COLOR],
             shortcutHighlightColor = this[KEY_SHORTCUT_HIGHLIGHT_COLOR] ?: 0xFFFFB300.toInt()
         )
@@ -359,7 +369,8 @@ class DataStoreSettingsRepository(
             toolbar = toolbarPrefs,
             dateFormatPreset = datePreset,
             timeFormatPreset = timePreset,
-            incognitoMode = this[KEY_INCOGNITO] ?: false
+            incognitoMode = this[KEY_INCOGNITO] ?: false,
+            customizePromptShown = this[KEY_CUSTOMIZE_PROMPT_SHOWN] ?: false
         )
     }
 
@@ -377,7 +388,6 @@ class DataStoreSettingsRepository(
         val KEY_LANGUAGE = stringPreferencesKey("active_language")
         val KEY_ENABLED_LANGUAGES = stringPreferencesKey("enabled_languages")
         val KEY_HINGLISH_SPACE_CONVERT = booleanPreferencesKey("hinglish_space_convert")
-        val KEY_SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val KEY_KEY_SIZE_SCALE = floatPreferencesKey("key_size_scale")
         val KEY_HEIGHT_SCALE = floatPreferencesKey("keyboard_height_scale")
         val KEY_KEY_GAP_SCALE = floatPreferencesKey("key_gap_scale")
@@ -403,6 +413,12 @@ class DataStoreSettingsRepository(
         val KEY_TOOLBAR_GRADIENT_ENABLED = booleanPreferencesKey("toolbar_gradient_enabled")
         val KEY_TOOLBAR_GRADIENT_START = intPreferencesKey("toolbar_gradient_start_color")
         val KEY_TOOLBAR_GRADIENT_END = intPreferencesKey("toolbar_gradient_end_color")
+        val KEY_TOOLBAR_OPACITY = floatPreferencesKey("toolbar_background_opacity")
+        val KEY_TOP_BAR_TEXT_COLOR = intPreferencesKey("toolbar_top_bar_text_color")
+        val KEY_SECOND_BAR_HEIGHT_SCALE = floatPreferencesKey("toolbar_second_bar_height_scale")
+        val KEY_SECOND_BAR_NUM_TEXT_SCALE = floatPreferencesKey("toolbar_second_bar_num_text_scale")
+        val KEY_SECOND_BAR_NUM_BTN_SCALE = floatPreferencesKey("toolbar_second_bar_num_btn_scale")
+        val KEY_CUSTOMIZE_PROMPT_SHOWN = booleanPreferencesKey("customize_prompt_shown")
         val KEY_SUGGESTION_TEXT_COLOR = intPreferencesKey("toolbar_suggestion_text_color")
         val KEY_SHORTCUT_HIGHLIGHT_COLOR = intPreferencesKey("toolbar_shortcut_highlight_color")
         val KEY_ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
@@ -460,14 +476,20 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
             hapticIntensity = raw.typing.hapticIntensity.coerceIn(0.05f, 1.0f),
             soundVolume = raw.typing.soundVolume.coerceIn(0.0f, 1.0f),
             longPressDelayMs = raw.typing.longPressDelayMs.coerceIn(200L, 700L),
-            backspaceRepeatIntervalMs = raw.typing.backspaceRepeatIntervalMs.coerceIn(25L, 120L)
+            backspaceRepeatIntervalMs = raw.typing.backspaceRepeatIntervalMs.coerceIn(25L, 120L),
+            // The swipe-right 0-9 pad is always available; the settings toggle was removed.
+            swipeRightForNumbers = true
         ),
         toolbar = raw.toolbar.copy(
             topBarTools = raw.toolbar.topBarTools.distinct().ifEmpty { ToolbarTool.DEFAULT_BAR },
             emojiSizeScale = raw.toolbar.emojiSizeScale.coerceIn(0.85f, 1.60f),
             toolbarSizeScale = raw.toolbar.toolbarSizeScale.coerceIn(0.85f, 1.45f),
             toolbarItemScale = raw.toolbar.toolbarItemScale.coerceIn(0.80f, 1.45f),
-            suggestionSizeScale = raw.toolbar.suggestionSizeScale.coerceIn(0.80f, 1.55f)
+            suggestionSizeScale = raw.toolbar.suggestionSizeScale.coerceIn(0.80f, 1.55f),
+            toolbarBackgroundOpacity = raw.toolbar.toolbarBackgroundOpacity.coerceIn(0.25f, 1.0f),
+            secondBarHeightScale = raw.toolbar.secondBarHeightScale.coerceIn(0.70f, 1.50f),
+            secondBarNumberTextScale = raw.toolbar.secondBarNumberTextScale.coerceIn(0.70f, 1.40f),
+            secondBarNumberButtonScale = raw.toolbar.secondBarNumberButtonScale.coerceIn(0.70f, 1.40f)
         ),
         ai = raw.ai.copy(
             customSuggestionLanguages = raw.ai.customSuggestionLanguages.distinct().ifEmpty {

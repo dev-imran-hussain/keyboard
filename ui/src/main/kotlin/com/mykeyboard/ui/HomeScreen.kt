@@ -192,7 +192,6 @@ fun HomeScreen(
                     theme = activeTheme,
                     fontStyle = settings.toolbar.activeFontStyle,
                     languageLabel = settings.activeLanguage.displayLabel,
-                    showNumberRow = settings.typing.showNumberRow,
                     overrideFontName = settings.appearance.overrideFontName,
                     overrideTypeface = resolvedTypeface,
                     backgroundBitmap = activeThemePhotoBitmap,

@@ -18,12 +18,10 @@ class SettingsRepositoryTest {
     @Test
     fun `inMemorySettingsRepository updates typing preferences cleanly`() {
         val repo = InMemorySettingsRepository()
-        assertFalse(repo.settings.value.showNumberRow)
 
         repo.update { current ->
             current.copy(
                 typing = TypingPreferences(
-                    showNumberRow = true,
                     keySizeScale = 1.1f,
                     hapticIntensity = 0.85f,
                     soundEnabled = true,
@@ -35,7 +33,6 @@ class SettingsRepositoryTest {
         }
 
         val updated = repo.settings.value
-        assertTrue(updated.showNumberRow)
         assertEquals(1.1f, updated.keySizeScale, 0.001f)
         assertEquals(0.85f, updated.hapticIntensity, 0.001f)
         assertTrue(updated.soundEnabled)
@@ -173,7 +170,7 @@ class SettingsRepositoryTest {
         assertTrue(defaults.toolbar.toolbarGradientEnabled)
         assertTrue(defaults.toolbar.showEmojiStrip)
         assertTrue(defaults.typing.swipeTypingEnabled)
-        assertFalse(defaults.typing.showNumberRow)
+        assertTrue(defaults.typing.swipeRightForNumbers)
         assertFalse(defaults.advanced.gamingModeEnabled)
     }
 }

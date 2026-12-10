@@ -34,15 +34,14 @@ class KeyboardLayoutManager {
     fun buildRows(
         mode: KeyboardMode,
         editorAction: EditorActionType,
-        showNumberRow: Boolean = true,
         activeLanguage: LanguageId = LanguageId.ENGLISH,
         formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED
     ): List<List<KeySpec>> {
         val baseRows = when (mode) {
             KeyboardMode.ALPHA -> when (activeLanguage) {
-                LanguageId.HINDI -> buildHindiRows(editorAction, showNumberRow)
+                LanguageId.HINDI -> buildHindiRows(editorAction)
                 LanguageId.ENGLISH,
-                LanguageId.HINGLISH -> buildQwertyRows(editorAction, showNumberRow, activeLanguage)
+                LanguageId.HINGLISH -> buildQwertyRows(editorAction, activeLanguage)
             }
             KeyboardMode.SYMBOLS_PAGE_1 -> buildSymbolsPage1Rows(editorAction, activeLanguage)
             KeyboardMode.SYMBOLS_PAGE_2 -> buildSymbolsPage2Rows(editorAction, activeLanguage)
@@ -79,7 +78,6 @@ class KeyboardLayoutManager {
         outerPaddingPx: Float,
         mode: KeyboardMode,
         editorAction: EditorActionType,
-        showNumberRow: Boolean = true,
         activeLanguage: LanguageId = LanguageId.ENGLISH,
         formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
         splitGapPx: Float = 0f
@@ -92,7 +90,6 @@ class KeyboardLayoutManager {
             outerPaddingPx = outerPaddingPx,
             mode = mode,
             editorAction = editorAction,
-            showNumberRow = showNumberRow,
             activeLanguage = activeLanguage,
             formFactor = formFactor,
             splitGapPx = splitGapPx
@@ -115,14 +112,13 @@ class KeyboardLayoutManager {
         outerPaddingPx: Float,
         mode: KeyboardMode,
         editorAction: EditorActionType,
-        showNumberRow: Boolean = true,
         activeLanguage: LanguageId = LanguageId.ENGLISH,
         formFactor: LayoutFormFactor = LayoutFormFactor.DOCKED,
         splitGapPx: Float = 0f
     ): List<List<KeyBox>> {
         if (viewWidthPx <= 0 || viewHeightPx <= 0) return emptyList()
 
-        val rows = buildRows(mode, editorAction, showNumberRow, activeLanguage, formFactor)
+        val rows = buildRows(mode, editorAction, activeLanguage, formFactor)
         if (rows.isEmpty()) return emptyList()
 
         val usableHeight = (viewHeightPx - outerPaddingPx * 2f).coerceAtLeast(1f)
@@ -132,7 +128,8 @@ class KeyboardLayoutManager {
 
         val isSplit = formFactor == LayoutFormFactor.SPLIT && mode != KeyboardMode.NUMBER_PAD
         val isLatinAlpha = mode == KeyboardMode.ALPHA && activeLanguage != LanguageId.HINDI
-        val alphaSecondRowIndex = if (showNumberRow) 2 else 1
+        // Without a dedicated number row, the top QWERTY row is the second row (index 1).
+        val alphaSecondRowIndex = 1
 
         return rows.mapIndexed { rowIndex, rowKeys ->
             val top = outerPaddingPx + rowIndex * (rowHeight + verticalGapPx)
@@ -210,29 +207,15 @@ class KeyboardLayoutManager {
 
     private fun buildQwertyRows(
         editorAction: EditorActionType,
-        showNumberRow: Boolean,
         activeLanguage: LanguageId
     ): List<List<KeySpec>> {
-        val numberRow = if (showNumberRow) {
-            "1234567890".map { ch ->
-                charKey(
-                    ch = ch,
-                    alternates = DIGIT_ALTERNATES[ch].orEmpty()
-                )
-            }
-        } else {
-            null
-        }
-
+        // Dedicated number row removed: digits stay available as hints + long-press
+        // alternates on the top QWERTY row (and via the second bar / number pad).
         val topQwertyHints = "1234567890"
         val row1 = "qwertyuiop".mapIndexed { idx, ch ->
-            val digitHint = if (!showNumberRow) topQwertyHints[idx].toString() else null
+            val digitHint = topQwertyHints[idx].toString()
             val baseAlts = LETTER_ALTERNATES[ch].orEmpty()
-            val mergedAlts = if (!showNumberRow && digitHint != null) {
-                listOf(digitHint) + baseAlts
-            } else {
-                baseAlts
-            }
+            val mergedAlts = listOf(digitHint) + baseAlts
             val shiftedAlts = mergedAlts.map { alt ->
                 if (alt.length == 1 && alt[0].isLetter()) alt.uppercase() else alt
             }
@@ -295,32 +278,12 @@ class KeyboardLayoutManager {
             activeLanguage = activeLanguage
         )
 
-        return buildList {
-            if (numberRow != null) add(numberRow)
-            add(row1)
-            add(row2)
-            add(row3)
-            add(row4)
-        }
+        return listOf(row1, row2, row3, row4)
     }
 
     private fun buildHindiRows(
-        editorAction: EditorActionType,
-        showNumberRow: Boolean
+        editorAction: EditorActionType
     ): List<List<KeySpec>> {
-        val numberRow = if (showNumberRow) {
-            "1234567890".mapIndexed { idx, ch ->
-                val devDigit = DEVANAGARI_DIGITS[idx]
-                charKey(
-                    ch = ch,
-                    hintLabel = devDigit,
-                    alternates = listOf(devDigit) + DIGIT_ALTERNATES[ch].orEmpty()
-                )
-            }
-        } else {
-            null
-        }
-
         val row1Pairs = listOf(
             "ौ" to "औ",
             "ै" to "ऐ",
@@ -415,13 +378,7 @@ class KeyboardLayoutManager {
             activeLanguage = LanguageId.HINDI
         )
 
-        return buildList {
-            if (numberRow != null) add(numberRow)
-            add(row1)
-            add(row2)
-            add(row3)
-            add(row4)
-        }
+        return listOf(row1, row2, row3, row4)
     }
 
     private fun buildSymbolsPage1Rows(

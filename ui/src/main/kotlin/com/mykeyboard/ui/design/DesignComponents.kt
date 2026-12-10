@@ -498,17 +498,15 @@ fun InteractiveKeyboardPreview(
     theme: ThemeConfig,
     fontStyle: StylishFontStyle = StylishFontStyle.STANDARD,
     languageLabel: String = "English",
-    showNumberRow: Boolean = false,
     overrideFontName: String? = null,
     overrideTypeface: Typeface? = null,
     backgroundBitmap: Bitmap? = null,
     keyGapScale: Float = 1.0f,
     toolbarPrefs: ToolbarPreferences = ToolbarPreferences(),
-    typingPrefs: TypingPreferences = TypingPreferences(showNumberRow = showNumberRow, keyGapScale = keyGapScale),
+    typingPrefs: TypingPreferences = TypingPreferences(keyGapScale = keyGapScale),
     modifier: Modifier = Modifier,
     height: Dp? = null
 ) {
-    val effectiveNumberRow = typingPrefs.showNumberRow || showNumberRow
     val effectiveGapScale = (typingPrefs.keyGapScale.takeIf { it != 1.0f || keyGapScale == 1.0f } ?: keyGapScale)
         .coerceIn(0.35f, 2.20f)
     val effectiveHeightScale = typingPrefs.keyboardHeightScale.coerceIn(0.55f, 1.35f)
@@ -561,7 +559,6 @@ fun InteractiveKeyboardPreview(
     val showEmojiStrip = !isCompactCard && toolbarPrefs.showEmojiStrip
     val rowUnits = (if (isCompactCard) 0.55f else 0.72f) +
         (if (showEmojiStrip) 0.52f else 0f) +
-        (if (effectiveNumberRow) 0.85f else 0f) +
         4.0f
     val proportionalRatio = (7.25f / (rowUnits * (0.55f + 0.45f * effectiveHeightScale))).coerceIn(1.05f, 2.05f)
 
@@ -753,18 +750,6 @@ fun InteractiveKeyboardPreview(
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
-                        }
-                    }
-                }
-
-                // Optional Dedicated Number Row
-                if (effectiveNumberRow) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().weight(0.85f),
-                        horizontalArrangement = Arrangement.spacedBy(hGap)
-                    ) {
-                        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").forEach { d ->
-                            MiniKey(label = d, modifier = Modifier.weight(1f), fontSize = funcTextSize)
                         }
                     }
                 }

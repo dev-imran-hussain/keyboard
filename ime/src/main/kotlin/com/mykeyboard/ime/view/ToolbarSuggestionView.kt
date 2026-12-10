@@ -151,6 +151,10 @@ class ToolbarSuggestionView(
     private var toolbarScale = 1.0f
     private var itemScale = 1.0f
     private var suggestionScale = 1.0f
+    private var secondBarScale = 1.0f
+    private var secondNumberTextScale = 1.0f
+    private var secondNumberButtonScale = 1.0f
+    private var backgroundOpacity = 1.0f
     private var row1HeightPx = 48f * density
     private var row2HeightPx = 40f * density
 
@@ -292,22 +296,30 @@ class ToolbarSuggestionView(
         val prevToolbarScale = toolbarScale
         val prevItemScale = itemScale
         val prevSuggestionScale = suggestionScale
+        val prevRow2HeightPx = row2HeightPx
 
         toolbarScale = newToolbarPrefs.toolbarSizeScale.coerceIn(0.85f, 1.45f)
         itemScale = newToolbarPrefs.toolbarItemScale.coerceIn(0.80f, 1.45f)
         suggestionScale = newToolbarPrefs.suggestionSizeScale.coerceIn(0.80f, 1.55f)
+        secondBarScale = newToolbarPrefs.secondBarHeightScale.coerceIn(0.70f, 1.50f)
+        secondNumberTextScale = newToolbarPrefs.secondBarNumberTextScale.coerceIn(0.70f, 1.40f)
+        secondNumberButtonScale = newToolbarPrefs.secondBarNumberButtonScale.coerceIn(0.70f, 1.40f)
+        backgroundOpacity = newToolbarPrefs.toolbarBackgroundOpacity.coerceIn(0.25f, 1.0f)
+        textPaint.color = newToolbarPrefs.topBarTextColor ?: theme.keyTextColor
 
         val scaleChanged = prevToolbarScale != toolbarScale ||
             prevItemScale != itemScale ||
             prevSuggestionScale != suggestionScale
 
         row1HeightPx = 48f * density * toolbarScale
-        row2HeightPx = 42f * density * (0.85f + 0.15f * toolbarScale)
+        // Row 2 (emoji + number bar) height has its own dedicated scale, independent of Row 1.
+        row2HeightPx = 44f * density * secondBarScale
         textPaint.textSize = 13f * density * itemScale.coerceIn(0.82f, 1.40f)
         suggestionTextPaint.textSize = 14.5f * density * suggestionScale
         emojiTextPaint.textSize = 21.8f * density * newToolbarPrefs.emojiSizeScale.coerceIn(0.85f, 1.60f) *
             (0.90f + 0.10f * toolbarScale)
-        numberTextPaint.textSize = 14.5f * density * itemScale.coerceIn(0.85f, 1.38f)
+        numberTextPaint.textSize = 14.5f * density * itemScale.coerceIn(0.85f, 1.38f) *
+            secondNumberTextScale
 
         if (isPasswordField || suggestions.isNotEmpty()) {
             expandedTool = null
@@ -317,7 +329,7 @@ class ToolbarSuggestionView(
         checkAndAnimateModeChange()
 
         val showRow2 = shouldShowEmojiRow()
-        if (showRow2 != lastShowRow2 || prevToolbarScale != toolbarScale) {
+        if (showRow2 != lastShowRow2 || prevToolbarScale != toolbarScale || prevRow2HeightPx != row2HeightPx) {
             lastShowRow2 = showRow2
             requestLayout()
         }
@@ -420,19 +432,19 @@ class ToolbarSuggestionView(
         val useThemeGradient = theme.type == ThemeType.GRADIENT
         val useToolbarGradient = useThemeGradient || toolbarPrefs.toolbarGradientEnabled || hasCustomGradient
         if (!useToolbarGradient || width <= 0 || height <= 0) {
-            canvas.drawColor(theme.backgroundColor)
+            canvas.drawColor(withOpacity(theme.backgroundColor, backgroundOpacity))
             return
         }
-        val key = "${width}x${height}_${theme.themeId}_${theme.type}_${theme.backgroundColor}_${theme.backgroundSecondaryColor}_${theme.accentColor}_${customStart}_${customEnd}_$useToolbarGradient"
+        val key = "${width}x${height}_${theme.themeId}_${theme.type}_${theme.backgroundColor}_${theme.backgroundSecondaryColor}_${theme.accentColor}_${customStart}_${customEnd}_${backgroundOpacity}_$useToolbarGradient"
         if (bgGradientShader == null || lastGradientKey != key) {
             lastGradientKey = key
             bgGradientShader = when {
                 hasCustomGradient -> {
                     val start = customStart ?: theme.backgroundColor
                     val end = customEnd ?: theme.backgroundSecondaryColor
-                    bgGradientColors3[0] = start
-                    bgGradientColors3[1] = blendArgb(start, end, 0.50f)
-                    bgGradientColors3[2] = end
+                    bgGradientColors3[0] = withOpacity(start, backgroundOpacity)
+                    bgGradientColors3[1] = withOpacity(blendArgb(start, end, 0.50f), backgroundOpacity)
+                    bgGradientColors3[2] = withOpacity(end, backgroundOpacity)
                     LinearGradient(
                         0f,
                         0f,
@@ -444,9 +456,12 @@ class ToolbarSuggestionView(
                     )
                 }
                 useThemeGradient -> {
-                    bgGradientColors3[0] = theme.backgroundColor
-                    bgGradientColors3[1] = blendArgb(theme.backgroundColor, theme.backgroundSecondaryColor, 0.55f)
-                    bgGradientColors3[2] = theme.backgroundSecondaryColor
+                    bgGradientColors3[0] = withOpacity(theme.backgroundColor, backgroundOpacity)
+                    bgGradientColors3[1] = withOpacity(
+                        blendArgb(theme.backgroundColor, theme.backgroundSecondaryColor, 0.55f),
+                        backgroundOpacity
+                    )
+                    bgGradientColors3[2] = withOpacity(theme.backgroundSecondaryColor, backgroundOpacity)
                     LinearGradient(
                         0f,
                         0f,
@@ -458,9 +473,18 @@ class ToolbarSuggestionView(
                     )
                 }
                 else -> {
-                    bgGradientColors3[0] = blendArgb(theme.backgroundColor, theme.accentColor, 0.14f)
-                    bgGradientColors3[1] = blendArgb(theme.backgroundColor, theme.functionalKeyBackgroundColor, 0.45f)
-                    bgGradientColors3[2] = blendArgb(theme.backgroundColor, theme.accentColor, 0.24f)
+                    bgGradientColors3[0] = withOpacity(
+                        blendArgb(theme.backgroundColor, theme.accentColor, 0.14f),
+                        backgroundOpacity
+                    )
+                    bgGradientColors3[1] = withOpacity(
+                        blendArgb(theme.backgroundColor, theme.functionalKeyBackgroundColor, 0.45f),
+                        backgroundOpacity
+                    )
+                    bgGradientColors3[2] = withOpacity(
+                        blendArgb(theme.backgroundColor, theme.accentColor, 0.24f),
+                        backgroundOpacity
+                    )
                     LinearGradient(
                         0f,
                         0f,
@@ -475,6 +499,12 @@ class ToolbarSuggestionView(
         }
         bgGradientPaint.shader = bgGradientShader
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgGradientPaint)
+    }
+
+    private fun withOpacity(color: Int, opacity: Float): Int {
+        val baseAlpha = (color ushr 24) and 0xFF
+        val scaled = (baseAlpha * opacity.coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
+        return (color and 0x00FFFFFF) or (scaled shl 24)
     }
 
     private fun blendArgb(c1: Int, c2: Int, ratio: Float): Int {
@@ -1239,13 +1269,32 @@ class ToolbarSuggestionView(
                 row2EmojiItems.add(RectF(left, top2, left + emCellW, bot2) to combinedEmojis[idx])
             }
 
-            // Page 2: Number row 1..0 fitted evenly across the same content width
+            // Page 2: Number row 1..0 fitted evenly across the same content width.
+            // Button size scales with secondBarNumberButtonScale but is clamped so it can
+            // never grow beyond the second bar height.
             val digits = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-            val gap = 2.5f * density
-            val numCellW = ((row2ContentWidth - gap * (digits.size - 1)) / digits.size).coerceAtLeast(10f)
+            val digitCount = digits.size
+            val baseGap = 2.5f * density
+            val baseCellW = ((row2ContentWidth - baseGap * (digitCount - 1)) / digitCount).coerceAtLeast(10f)
+            var numCellW = baseCellW * secondNumberButtonScale.coerceIn(0.70f, 1.40f)
+            var gap = baseGap
+            if (numCellW * digitCount + gap * (digitCount - 1) > row2ContentWidth) {
+                if (numCellW * digitCount > row2ContentWidth) {
+                    numCellW = row2ContentWidth / digitCount
+                    gap = 0f
+                } else {
+                    gap = ((row2ContentWidth - numCellW * digitCount) / (digitCount - 1)).coerceAtLeast(0f)
+                }
+            }
+            val totalNumbersW = numCellW * digitCount + gap * (digitCount - 1)
+            val numbersStartX = contentStart + ((row2ContentWidth - totalNumbersW) / 2f).coerceAtLeast(0f)
+            val cellH = bot2 - top2
+            val numBtnH = ((cellH - 6f * density) * secondNumberButtonScale.coerceIn(0.70f, 1.40f))
+                .coerceAtMost(cellH)
+            val numBtnTop = top2 + ((cellH - numBtnH) / 2f).coerceAtLeast(0f)
             for (idx in digits.indices) {
-                val left = contentStart + idx * (numCellW + gap)
-                row2NumberItems.add(RectF(left, top2 + 3f * density, left + numCellW, bot2 - 3f * density) to digits[idx])
+                val left = numbersStartX + idx * (numCellW + gap)
+                row2NumberItems.add(RectF(left, numBtnTop, left + numCellW, numBtnTop + numBtnH) to digits[idx])
             }
         }
     }
