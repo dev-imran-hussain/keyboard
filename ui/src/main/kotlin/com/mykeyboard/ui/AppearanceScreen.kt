@@ -1333,21 +1333,12 @@ fun AppearanceScreen(
                         )
                         ExpressiveSliderRow(
                             title = "Keyboard Height",
+                            subtitle = "Height of the keyboard itself",
                             valueLabel = "${(settings.typing.keyboardHeightScale * 100).roundToInt()}%",
                             value = settings.typing.keyboardHeightScale,
                             range = 0.50f..1.45f,
                             onValueChange = { heightScale ->
                                 settingsRepository.update { it.copy(typing = it.typing.copy(keyboardHeightScale = heightScale)) }
-                            }
-                        )
-                        ExpressiveSliderRow(
-                            title = "Key Spacing / Gap",
-                            subtitle = "Adjust space between keys and rows across QWERTY, ?123, and =\\<",
-                            valueLabel = "${(settings.typing.keyGapScale * 100).roundToInt()}%",
-                            value = settings.typing.keyGapScale,
-                            range = 0.35f..2.20f,
-                            onValueChange = { gapScale ->
-                                settingsRepository.update { it.copy(typing = it.typing.copy(keyGapScale = gapScale)) }
                             }
                         )
                         ExpressiveSliderRow(
@@ -1358,6 +1349,36 @@ fun AppearanceScreen(
                             range = 0f..48f,
                             onValueChange = { bottomDp ->
                                 settingsRepository.update { it.copy(typing = it.typing.copy(keyboardBottomPaddingDp = bottomDp)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Feature Hub Height",
+                            subtitle = "Height of the Feature Hub / productivity panel",
+                            valueLabel = "${(settings.typing.featureHubHeightScale * 100).roundToInt()}%",
+                            value = settings.typing.featureHubHeightScale,
+                            range = 0.50f..1.45f,
+                            onValueChange = { hubScale ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(featureHubHeightScale = hubScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Feature Hub Bottom Padding",
+                            subtitle = "Bottom padding inside the Feature Hub panel",
+                            valueLabel = "${settings.typing.featureHubBottomPaddingDp.roundToInt()} dp",
+                            value = settings.typing.featureHubBottomPaddingDp,
+                            range = 0f..48f,
+                            onValueChange = { hubBottomDp ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(featureHubBottomPaddingDp = hubBottomDp)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Key Spacing / Gap",
+                            subtitle = "Adjust space between keys and rows across QWERTY, ?123, and =\\<",
+                            valueLabel = "${(settings.typing.keyGapScale * 100).roundToInt()}%",
+                            value = settings.typing.keyGapScale,
+                            range = 0.35f..2.20f,
+                            onValueChange = { gapScale ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(keyGapScale = gapScale)) }
                             }
                         )
                         ExpressiveSwitchRow(

@@ -142,6 +142,8 @@ class DataStoreSettingsRepository(
                     prefs[KEY_KEY_GAP_SCALE] = updated.typing.keyGapScale
                     prefs[KEY_KEY_POPUP_SCALE] = updated.typing.keyPopupSizeScale
                     prefs[KEY_BOTTOM_PADDING_DP] = updated.typing.keyboardBottomPaddingDp
+                    prefs[KEY_FEATURE_HUB_HEIGHT_SCALE] = updated.typing.featureHubHeightScale
+                    prefs[KEY_FEATURE_HUB_BOTTOM_PADDING_DP] = updated.typing.featureHubBottomPaddingDp
                     prefs[KEY_HAPTIC_ENABLED] = updated.typing.hapticEnabled
                     prefs[KEY_HAPTIC_INTENSITY] = updated.typing.hapticIntensity
                     prefs[KEY_SOUND_ENABLED] = updated.typing.soundEnabled
@@ -254,6 +256,8 @@ class DataStoreSettingsRepository(
             keyGapScale = (this[KEY_KEY_GAP_SCALE] ?: 1.00f).coerceIn(0.35f, 2.20f),
             keyPopupSizeScale = (this[KEY_KEY_POPUP_SCALE] ?: 1.00f).coerceIn(0.80f, 2.00f),
             keyboardBottomPaddingDp = (this[KEY_BOTTOM_PADDING_DP] ?: 5.0f).coerceIn(0f, 48f),
+            featureHubHeightScale = (this[KEY_FEATURE_HUB_HEIGHT_SCALE] ?: 1.00f).coerceIn(0.50f, 1.45f),
+            featureHubBottomPaddingDp = (this[KEY_FEATURE_HUB_BOTTOM_PADDING_DP] ?: 5.0f).coerceIn(0f, 48f),
             hapticEnabled = this[KEY_HAPTIC_ENABLED] ?: true,
             hapticIntensity = (this[KEY_HAPTIC_INTENSITY] ?: 0.6f).coerceIn(0.05f, 1.0f),
             soundEnabled = this[KEY_SOUND_ENABLED] ?: false,
@@ -393,6 +397,8 @@ class DataStoreSettingsRepository(
         val KEY_KEY_GAP_SCALE = floatPreferencesKey("key_gap_scale")
         val KEY_KEY_POPUP_SCALE = floatPreferencesKey("key_popup_size_scale")
         val KEY_BOTTOM_PADDING_DP = floatPreferencesKey("keyboard_bottom_padding_dp")
+        val KEY_FEATURE_HUB_HEIGHT_SCALE = floatPreferencesKey("feature_hub_height_scale")
+        val KEY_FEATURE_HUB_BOTTOM_PADDING_DP = floatPreferencesKey("feature_hub_bottom_padding_dp")
         val KEY_HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
         val KEY_HAPTIC_INTENSITY = floatPreferencesKey("haptic_intensity")
         val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -473,6 +479,8 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
             keyGapScale = raw.typing.keyGapScale.coerceIn(0.35f, 2.20f),
             keyPopupSizeScale = raw.typing.keyPopupSizeScale.coerceIn(0.80f, 2.00f),
             keyboardBottomPaddingDp = raw.typing.keyboardBottomPaddingDp.coerceIn(0f, 48f),
+            featureHubHeightScale = raw.typing.featureHubHeightScale.coerceIn(0.50f, 1.45f),
+            featureHubBottomPaddingDp = raw.typing.featureHubBottomPaddingDp.coerceIn(0f, 48f),
             hapticIntensity = raw.typing.hapticIntensity.coerceIn(0.05f, 1.0f),
             soundVolume = raw.typing.soundVolume.coerceIn(0.0f, 1.0f),
             longPressDelayMs = raw.typing.longPressDelayMs.coerceIn(200L, 700L),

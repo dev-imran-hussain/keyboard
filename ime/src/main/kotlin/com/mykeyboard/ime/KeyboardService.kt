@@ -2,7 +2,6 @@ package com.mykeyboard.ime
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -152,7 +151,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     private var glideShiftState: ShiftState = ShiftState.LOWERCASE
     private var lastSwipedToken: String = ""
     private var lastSwipedHasTrailingSpace: Boolean = false
-    private var customizePromptDialog: AlertDialog? = null
+    private var customizePromptLaunchRequested: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -496,8 +495,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 panelHost?.updateEmojiSkinTone(settings.toolbar.defaultEmojiSkinTone, settings.typing.longPressDelayMs)
                 panelHost?.updateEmojiSizeScale(settings.toolbar.emojiSizeScale)
                 panelHost?.updateSizing(
-                    settings.typing.keyboardHeightScale,
-                    settings.typing.keyboardBottomPaddingDp
+                    settings.typing.featureHubHeightScale,
+                    settings.typing.featureHubBottomPaddingDp
                 )
                 updateToolbarNow()
                 applyThemeAsync(theme, settings.rgbAnimationsEnabled && !settings.advanced.gamingModeEnabled)
@@ -594,42 +593,25 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     /**
-     * First-time onboarding: an attractive "Customize your keyboard" popup with
-     * Customize (opens the app) and Later (dismisses) actions. Shown only once.
+     * First-time onboarding: launches the translucent CustomizePromptActivity which
+     * shows an attractive "Customize your keyboard" popup with Customize (opens the
+     * app) and Later (dismisses) actions. Shown only once per install — the flag is
+     * persisted by the activity after the popup is actually visible.
      */
     private fun maybeShowCustomizePrompt() {
         if (deps.settingsRepository.settings.value.customizePromptShown) return
-        if (customizePromptDialog?.isShowing == true) return
-        // Mark immediately so this prompt can never appear a second time.
-        deps.settingsRepository.update { it.copy(customizePromptShown = true) }
-        runCatching {
-            customizePromptDialog = AlertDialog.Builder(this)
-                .setTitle("✨ Customize your keyboard")
-                .setMessage(
-                    "Make it yours! Pick themes, stylish fonts, top bar colors, " +
-                        "key sizes and smart AI suggestions in the app.\n\n" +
-                        "Tap Customize to open settings, or Later to start typing right away."
-                )
-                .setPositiveButton("Customize") { dialog, _ ->
-                    dialog.dismiss()
-                    openSettingsTab("themes")
+        if (customizePromptLaunchRequested) return
+        customizePromptLaunchRequested = true
+        val launched = runCatching {
+            startActivity(
+                Intent().apply {
+                    setClassName(packageName, "com.mykeyboard.ui.CustomizePromptActivity")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                .setNegativeButton("Later") { dialog, _ ->
-                    dialog.dismiss()
-                }
-                .setCancelable(true)
-                .create()
-            customizePromptDialog?.show()
-        }.onFailure {
-            customizePromptDialog = null
-        }
-    }
-
-    private fun dismissCustomizePrompt() {
-        val dialog = customizePromptDialog ?: return
-        customizePromptDialog = null
-        runCatching {
-            if (dialog.isShowing) dialog.dismiss()
+            )
+        }.isSuccess
+        if (!launched) {
+            customizePromptLaunchRequested = false
         }
     }
 
@@ -656,7 +638,6 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         activeAlternateOptions = emptyList()
         inlineSearchActive = false
         inlineSearchQuery = ""
-        dismissCustomizePrompt()
         stopVoiceListening()
         aiAssistantJob?.cancel()
         clearComposingState()
@@ -693,7 +674,6 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     }
 
     override fun onDestroy() {
-        dismissCustomizePrompt()
         clipboardMonitor.destroy()
         stopVoiceListening()
         suggestionJob?.cancel()

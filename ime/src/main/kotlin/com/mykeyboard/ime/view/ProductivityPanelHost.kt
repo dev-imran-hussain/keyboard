@@ -142,10 +142,10 @@ class ProductivityPanelHost(
     private var handwritingCandidates: List<String> = emptyList()
     private var handwritingCanvas: HandwritingCanvasView? = null
 
-    // Mirrors the keyboard height / bottom-padding options so the Feature Hub and
-    // other panels scale together with the keyboard itself.
-    private var keyboardHeightScale: Float = 0.90f
-    private var keyboardBottomPaddingDp: Float = 5.0f
+    // Independent Feature Hub height / bottom-padding options (kept next to the
+    // keyboard's own height & padding options in the app settings UI).
+    private var featureHubHeightScale: Float = 1.00f
+    private var featureHubBottomPaddingDp: Float = 5.0f
 
     init {
         orientation = VERTICAL
@@ -235,7 +235,7 @@ class ProductivityPanelHost(
 
         contentColumn = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(10), dp(4), dp(10), dp(8) + dp(keyboardBottomPaddingDp))
+            setPadding(dp(10), dp(4), dp(10), (featureHubBottomPaddingDp * density + 0.5f).toInt())
         }
         contentScroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
@@ -386,17 +386,18 @@ class ProductivityPanelHost(
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     /**
-     * Keeps panel (Feature Hub etc.) height and padding in sync with the app's
-     * Keyboard Height and Bottom Padding options.
+     * Applies the app's independent Feature Hub Height and Feature Hub Bottom
+     * Padding options (kept right next to the keyboard's height/padding options).
      */
     fun updateSizing(heightScale: Float, bottomPaddingDp: Float) {
         val clampedScale = heightScale.coerceIn(0.50f, 1.45f)
         val clampedPadding = bottomPaddingDp.coerceIn(0f, 48f)
-        val changed = clampedScale != keyboardHeightScale || clampedPadding != keyboardBottomPaddingDp
-        keyboardHeightScale = clampedScale
-        keyboardBottomPaddingDp = clampedPadding
+        val changed = clampedScale != featureHubHeightScale || clampedPadding != featureHubBottomPaddingDp
+        featureHubHeightScale = clampedScale
+        featureHubBottomPaddingDp = clampedPadding
         if (!changed) return
-        contentColumn.setPadding(dp(10), dp(4), dp(10), dp(8) + dp(keyboardBottomPaddingDp))
+        // Bottom padding is exactly the Feature Hub Bottom Padding option.
+        contentColumn.setPadding(dp(10), dp(4), dp(10), (featureHubBottomPaddingDp * density + 0.5f).toInt())
         if (activePanel != PanelMode.NONE) {
             updateAdaptiveContainerHeights()
             requestLayout()
@@ -412,7 +413,8 @@ class ProductivityPanelHost(
             else -> 244f
         }
         // Scale with the Keyboard Height option so the Feature Hub follows the keyboard size.
-        val targetHeightDp = (baseHeightDp * keyboardHeightScale).roundToInt().coerceAtLeast(96)
+        // Scaled by the dedicated Feature Hub Height option.
+        val targetHeightDp = (baseHeightDp * featureHubHeightScale).roundToInt().coerceAtLeast(96)
         val scrollLp = contentScroll.layoutParams as LayoutParams
         if (scrollLp.height != dp(targetHeightDp)) {
             scrollLp.height = dp(targetHeightDp)
