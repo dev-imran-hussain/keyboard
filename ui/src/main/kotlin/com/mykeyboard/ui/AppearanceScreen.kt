@@ -85,7 +85,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mykeyboard.core.model.EmojiSkinTone
 import com.mykeyboard.core.model.FontOption
 import com.mykeyboard.core.model.KeyStyle
 import com.mykeyboard.core.model.StylishFontStyle
@@ -1552,44 +1551,6 @@ fun AppearanceScreen(
                                 settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
                             }
                         )
-                        Text(
-                            text = "Default Emoji Skin Tone",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            EmojiSkinTone.entries.forEach { tone ->
-                                val selected = settings.toolbar.defaultEmojiSkinTone == tone
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        settingsRepository.update {
-                                            it.copy(toolbar = it.toolbar.copy(defaultEmojiSkinTone = tone))
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .background(
-                                                    color = androidx.compose.ui.graphics.Color(tone.swatchColor),
-                                                    shape = RoundedCornerShape(50)
-                                                )
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = MaterialTheme.colorScheme.outline,
-                                                    shape = RoundedCornerShape(50)
-                                                )
-                                        )
-                                    },
-                                    label = { Text(tone.label) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                )
-                            }
-                        }
                     }
                 }
             }
