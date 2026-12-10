@@ -26,7 +26,14 @@ jobs:
 
       - name: Run unit tests
         id: tests
-        run: ./gradlew test --stacktrace
+        run: |
+          set +e
+          ./gradlew test --stacktrace 2>&1 | tee gradle-test.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne0 ]; then
+            grep -E "^e: |error:|FAILED|What went wrong|Caused by" -A2 gradle-test.log | head -80 | sed 's/^/::error::/'
+            exit "$code"
+          fi
 
       # Play Protect requires a release (non-debug) build signed with a proper
       # certificate. The keystore is generated per run and never committed.
@@ -54,7 +61,13 @@ jobs:
         run: |
           set -euo pipefail
           source .signing.env
-          ./gradlew assembleDebug assembleRelease --stacktrace
+          set +e
+          ./gradlew assembleDebug assembleRelease --stacktrace 2>&1 | tee gradle-assemble.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne0 ]; then
+            grep -E "^e: |error:|FAILED|What went wrong|Caused by" -A2 gradle-assemble.log | head -80 | sed 's/^/::error::/'
+            exit "$code"
+          fi
 
       - name: Verify release APKs (signature + no debug flags)
         if: always()
