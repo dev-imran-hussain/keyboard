@@ -12,6 +12,8 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
 import android.os.UserManager
 import android.util.TypedValue
 import android.view.Gravity
@@ -152,6 +154,8 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
     private var lastSwipedToken: String = ""
     private var lastSwipedHasTrailingSpace: Boolean = false
     private var customizePromptLaunchRequested: Boolean = false
+    // Services have no runOnUiThread — post main-thread work through this handler.
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var clipLimitBanner: LinearLayout? = null
     private var clipLimitMessage: TextView? = null
     private var clipLimitIncreaseBtn: TextView? = null
@@ -172,7 +176,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             clipboardRepository = deps.clipboardRepository,
             privacyController = deps.privacyController,
             dispatchers = deps.dispatchers,
-            onClipboardAtLimit = { text -> runOnUiThread { showClipboardLimitNotice(text) } }
+            onClipboardAtLimit = { text -> mainHandler.post { showClipboardLimitNotice(text) } }
         )
         clipboardMonitor.start()
     }
@@ -757,7 +761,7 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             if (pending != null) {
                 deps.clipboardRepository.saveEntry(content = pending)
             }
-            runOnUiThread {
+            mainHandler.post {
                 Toast.makeText(this@KeyboardService, "Old clipboard clips cleared", Toast.LENGTH_SHORT).show()
             }
         }
