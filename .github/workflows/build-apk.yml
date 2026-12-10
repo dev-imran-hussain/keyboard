@@ -25,12 +25,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
+        id: tests
         run: ./gradlew test --stacktrace
 
       - name: Assemble debug APK
+        if: always()
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Collect APK artifacts
+        if: always()
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -38,13 +41,17 @@ jobs:
           ls -lh dist/
           test -n "$(ls -A dist/*.apk)"
 
-      - name: Publish APKs to apk-artifact branch
+      # Publishes the APKs on a movable tag (apk-build) instead of a branch so the
+      # source branches stay clean. The tag is force-updated on every run.
+      - name: Publish APKs as build tag
+        if: always()
         run: |
           set -euo pipefail
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
-          git checkout --orphan apk-artifact
+          git checkout --orphan apk-delivery
           git rm -rf --cached . > /dev/null 2>&1 || true
           git add -f dist/*.apk
           git commit -m "Build APKs for ${{ github.sha }}"
-          git push origin apk-artifact --force
+          git tag -f apk-build
+          git push origin apk-build --force
