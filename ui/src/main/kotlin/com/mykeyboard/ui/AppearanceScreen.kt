@@ -1341,16 +1341,6 @@ fun AppearanceScreen(
                             }
                         )
                         ExpressiveSliderRow(
-                            title = "Number Pad Height",
-                            subtitle = "Height of the number pad (numpad) keyboard",
-                            valueLabel = "${(settings.typing.numpadHeightScale * 100).roundToInt()}%",
-                            value = settings.typing.numpadHeightScale,
-                            range = 0.50f..1.45f,
-                            onValueChange = { npScale ->
-                                settingsRepository.update { it.copy(typing = it.typing.copy(numpadHeightScale = npScale)) }
-                            }
-                        )
-                        ExpressiveSliderRow(
                             title = "Bottom Padding / Space",
                             subtitle = "Add ergonomic space between keyboard bottom and screen bottom",
                             valueLabel = "${settings.typing.keyboardBottomPaddingDp.roundToInt()} dp",
@@ -1368,6 +1358,16 @@ fun AppearanceScreen(
                             range = 0.50f..1.45f,
                             onValueChange = { hubScale ->
                                 settingsRepository.update { it.copy(typing = it.typing.copy(featureHubHeightScale = hubScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Number Pad Height",
+                            subtitle = "Height of the number pad (numpad) keyboard",
+                            valueLabel = "${(settings.typing.numpadHeightScale * 100).roundToInt()}%",
+                            value = settings.typing.numpadHeightScale,
+                            range = 0.50f..1.45f,
+                            onValueChange = { npScale ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(numpadHeightScale = npScale)) }
                             }
                         )
                         ExpressiveSliderRow(
@@ -1561,16 +1561,80 @@ fun AppearanceScreen(
                                 settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
                             }
                         )
-                        ExpressiveSwitchRow(
-                            title = "Most-Used Emojis First",
-                            subtitle = "Show most-used emojis instead of recent ones on the second bar",
-                            checked = settings.toolbar.secondBarEmojiFrequent,
-                            onCheckedChange = { enabled ->
-                                settingsRepository.update {
-                                    it.copy(toolbar = it.toolbar.copy(secondBarEmojiFrequent = enabled))
-                                }
-                            }
+                        Text(
+                            text = "Second Bar Emoji Order",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+                        // Segmented toggle: LEFT = Recent (default), RIGHT = Most Used.
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val segmentShape = RoundedCornerShape(10.dp)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(segmentShape)
+                                    .background(
+                                        if (!settings.toolbar.secondBarEmojiFrequent) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    )
+                                    .clickable {
+                                        settingsRepository.update {
+                                            it.copy(toolbar = it.toolbar.copy(secondBarEmojiFrequent = false))
+                                        }
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Recent",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (!settings.toolbar.secondBarEmojiFrequent) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(segmentShape)
+                                    .background(
+                                        if (settings.toolbar.secondBarEmojiFrequent) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    )
+                                    .clickable {
+                                        settingsRepository.update {
+                                            it.copy(toolbar = it.toolbar.copy(secondBarEmojiFrequent = true))
+                                        }
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Most Used",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (settings.toolbar.secondBarEmojiFrequent) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
                         Text(
                             text = "Voice Input Bar",
                             style = MaterialTheme.typography.titleSmall,
