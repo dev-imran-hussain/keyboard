@@ -112,7 +112,20 @@ class LocalPredictionEngine : PredictionEngine {
             bigramHits?.forEach { if (merged.size < maxResults) merged.add(it) }
         }
 
-        // 4. Sentence starters / top frequent fallback
+        // 4. Personal frequently-used words keep the bar relevant even when the
+        // built-in context is silent (names, terms, and phrases you type often).
+        if (merged.size < maxResults) {
+            val personalTop = learnedWordFreq[language]?.entries
+                ?.sortedByDescending { it.value }
+                ?.map { it.key }
+                .orEmpty()
+            for (word in personalTop) {
+                if (merged.size >= maxResults) break
+                merged.add(word)
+            }
+        }
+
+        // 5. Sentence starters / top frequent fallback
         if (merged.size < maxResults && lastWord.isEmpty()) {
             val starters = when (language) {
                 LanguageId.ENGLISH -> PredictionLexicons.englishStarters
@@ -122,7 +135,7 @@ class LocalPredictionEngine : PredictionEngine {
             starters.forEach { if (merged.size < maxResults) merged.add(it) }
         }
 
-        // 5. Frequent fallback even after unknown previous words so bar stays helpful
+        // 6. Frequent fallback even after unknown previous words so bar stays helpful
         if (merged.size < maxResults) {
             val fallback = when (language) {
                 LanguageId.ENGLISH -> PredictionLexicons.englishStarters
@@ -162,6 +175,7 @@ class LocalPredictionEngine : PredictionEngine {
 
         val matches = ArrayList<SuggestionCandidate>(maxResults)
         val seen = HashSet<String>(maxResults * 2)
+        var personalCount = 0
 
         // 1. Personal learned words matching prefix (highest relevance for user vocabulary)
         val personalMap = learnedWordFreq[language]
@@ -178,6 +192,7 @@ class LocalPredictionEngine : PredictionEngine {
                 val formatted = formatMatch(word)
                 if (seen.add(formatted)) {
                     matches.add(SuggestionCandidate(text = formatted, score = 120f + freq.coerceAtMost(30)))
+                    personalCount++
                     if (matches.size >= maxResults) return matches
                 }
             }
@@ -214,6 +229,15 @@ class LocalPredictionEngine : PredictionEngine {
                     break
                 }
             }
+        }
+        // Promote a lexicon exact match (the user already typed the full word),
+        // but never ahead of personal learned words.
+        val exactIdx = matches.indexOfFirst {
+            it.text.equals(targetPrefix, ignoreCase = language != LanguageId.HINDI)
+        }
+        if (exactIdx >= personalCount) {
+            val exact = matches.removeAt(exactIdx)
+            matches.add(personalCount, exact.copy(score = exact.score + 200f))
         }
         // Surface at least one long word alongside short completions when prefix >= 2
         if (firstLongExtra != null && matches.size >= 3) {

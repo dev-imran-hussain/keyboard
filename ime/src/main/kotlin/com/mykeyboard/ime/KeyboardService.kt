@@ -527,6 +527,17 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
         stateMachine.setGamingMode(initialSettings.advanced.gamingModeEnabled)
         stateMachine.setStylishFont(initialSettings.toolbar.activeFontStyle)
         panels.updateAdvancedModes(initialSettings.advanced)
+        panels.updatePreviewPrefs(
+            initialSettings.typing.showKeyPreviewPopup,
+            initialSettings.typing.keyPopupSizeScale
+        )
+        toolbarView?.updateTypingPrefs(
+            previewEnabled = initialSettings.typing.showKeyPreviewPopup,
+            previewScale = initialSettings.typing.keyPopupSizeScale,
+            voiceColor = initialSettings.typing.voiceBarColor,
+            voiceGradient = initialSettings.typing.voiceBarGradient,
+            voiceTextScale = initialSettings.typing.voiceBarTextScale
+        )
         applyFormFactorLayout(initialSettings.advanced)
 
         serviceScope?.cancel()
@@ -586,6 +597,10 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
                 panelHost?.updateAdvancedModes(settings.advanced, effectiveIncognito)
                 panelHost?.updateEmojiSkinTone(settings.toolbar.defaultEmojiSkinTone, settings.typing.longPressDelayMs)
                 panelHost?.updateEmojiSizeScale(settings.toolbar.emojiSizeScale)
+                panelHost?.updatePreviewPrefs(
+                    settings.typing.showKeyPreviewPopup,
+                    settings.typing.keyPopupSizeScale
+                )
                 panelHost?.updateSizing(
                     settings.typing.featureHubHeightScale,
                     // Feature Hub Bottom Padding option removed — pinned to the default.
@@ -2695,9 +2710,20 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             gamingModeActive = state.isGamingMode,
             newToolbarPrefs = settings.toolbar,
             newAdvancedPrefs = settings.advanced,
-            newRecentEmojis = recentEmojisCache,
+            newRecentEmojis = if (settings.toolbar.secondBarEmojiFrequent) {
+                frequentEmojisCache
+            } else {
+                recentEmojisCache
+            },
             newSnippets = deps.snippetRepository.snippets.value,
             newVoiceLanguageLabel = voiceLabel
+        )
+        toolbarView?.updateTypingPrefs(
+            previewEnabled = settings.typing.showKeyPreviewPopup,
+            previewScale = settings.typing.keyPopupSizeScale,
+            voiceColor = settings.typing.voiceBarColor,
+            voiceGradient = settings.typing.voiceBarGradient,
+            voiceTextScale = settings.typing.voiceBarTextScale
         )
     }
 

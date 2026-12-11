@@ -20,6 +20,7 @@ import com.mykeyboard.data.productivity.EmojiCatalog
 import com.mykeyboard.data.productivity.EmojiCategory
 import com.mykeyboard.data.productivity.EmojiEntry
 import com.mykeyboard.ime.popup.EmojiVariationPopup
+import com.mykeyboard.ime.popup.KeyPopupController
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -92,6 +93,9 @@ class EmojiGridView(
     private val scroller = OverScroller(context)
     private var velocityTracker: VelocityTracker? = null
     private val variationPopup = EmojiVariationPopup(context)
+    // Tap preview for emoji cells — shares the Key Preview Popup switch & Key Popup Size slider.
+    private val pressPopup = KeyPopupController(context)
+    private var previewPopupEnabled: Boolean = true
 
     private var theme = KeyboardThemeTokens.DefaultDark
     private var palette = PanelPalette.from(theme)
@@ -161,6 +165,11 @@ class EmojiGridView(
         applyTheme(theme)
     }
 
+    fun setPreviewPrefs(enabled: Boolean, scale: Float) {
+        previewPopupEnabled = enabled
+        pressPopup.setScale(scale)
+    }
+
     fun applyTheme(newTheme: KeyboardThemeTokens) {
         theme = newTheme
         palette = PanelPalette.from(newTheme)
@@ -171,6 +180,7 @@ class EmojiGridView(
         emptyTitlePaint.color = palette.textPrimary
         emptySubPaint.color = palette.textSecondary
         variationPopup.applyTheme(newTheme)
+        pressPopup.applyTheme(newTheme)
         invalidate()
     }
 
@@ -239,6 +249,7 @@ class EmojiGridView(
     fun dismissPopups() {
         cancelPendingLongPress()
         variationPopup.dismiss()
+        pressPopup.dismiss()
         isSelectingVariation = false
         pressedRowIdx = -1
         pressedColIdx = -1
@@ -517,6 +528,7 @@ class EmojiGridView(
                 isDragging = false
                 isSelectingVariation = false
                 locateCell(x, y)
+                showPressPreview()
                 scheduleLongPress()
                 invalidate()
                 return true
@@ -532,6 +544,7 @@ class EmojiGridView(
                 if (!isDragging && (abs(dy) > touchSlop || abs(dx) > touchSlop)) {
                     isDragging = true
                     cancelPendingLongPress()
+                    pressPopup.dismiss()
                     pressedRowIdx = -1
                     pressedColIdx = -1
                 }
@@ -548,6 +561,7 @@ class EmojiGridView(
 
             MotionEvent.ACTION_UP -> {
                 cancelPendingLongPress()
+                pressPopup.dismiss()
                 if (isSelectingVariation) {
                     val chosen = variationPopup.selectedVariation()
                     val cell = currentPressedCell()
@@ -605,6 +619,19 @@ class EmojiGridView(
         return false
     }
 
+    private fun showPressPreview() {
+        if (!previewPopupEnabled) return
+        val cell = currentPressedCell() ?: return
+        val row = rows.getOrNull(pressedRowIdx) as? VirtualRow.EmojiRow ?: return
+        val left = gridPaddingH + pressedColIdx * cellWidth
+        val top = row.topPx - scrollOffsetY
+        pressPopup.showSimplePreview(
+            this,
+            RectF(left, top, left + cellWidth, top + row.heightPx),
+            cell.displayGlyph
+        )
+    }
+
     private fun locateCell(x: Float, y: Float) {
         pressedRowIdx = -1
         pressedColIdx = -1
@@ -639,6 +666,7 @@ class EmojiGridView(
             val top = row.topPx - scrollOffsetY
             val anchorRect = RectF(left, top, left + cellWidth, top + row.heightPx)
             val initialIdx = popupItems.indexOf(cell.displayGlyph).coerceAtLeast(0)
+            pressPopup.dismiss()
             isSelectingVariation = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             variationPopup.show(this, anchorRect, popupItems, initialIdx)

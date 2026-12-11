@@ -626,6 +626,8 @@ data class LocalGifItem(
 data class TypingPreferences(
     val keySizeScale: Float = 1.10f,
     val keyboardHeightScale: Float = 0.90f,
+    // Independent height for the number pad (applies only in NUMBER_PAD mode).
+    val numpadHeightScale: Float = 1.0f,
     val keyGapScale: Float = 1.00f,
     val keyPopupSizeScale: Float = 1.00f,
     val keyboardBottomPaddingDp: Float = 5.0f,
@@ -637,9 +639,13 @@ data class TypingPreferences(
     val hapticIntensity: Float = 0.6f,
     val soundEnabled: Boolean = false,
     val soundVolume: Float = 0.5f,
-    val longPressDelayMs: Long = 350L,
+    val longPressDelayMs: Long = 250L,
     val backspaceRepeatIntervalMs: Long = 55L,
     val showKeyPreviewPopup: Boolean = true,
+    // Voice "Listening..." banner styling (color, gradient & text size) — Appearance settings.
+    val voiceBarColor: Int = 0xFF1B4D45.toInt(),
+    val voiceBarGradient: Boolean = false,
+    val voiceBarTextScale: Float = 1.0f,
     val swipeTypingEnabled: Boolean = true,
     // Swipe-right-to-0-9 pad is a permanent feature (no settings toggle anymore).
     val swipeRightForNumbers: Boolean = true
@@ -657,6 +663,8 @@ enum class EmojiSkinTone(val id: String, val label: String, val modifier: String
 data class ToolbarPreferences(
     val topBarTools: List<ToolbarTool> = ToolbarTool.DEFAULT_BAR,
     val showEmojiStrip: Boolean = true,
+    // Second-bar Page 1 source: false = recent emojis, true = most-used emojis.
+    val secondBarEmojiFrequent: Boolean = false,
     val activeFontStyle: StylishFontStyle = StylishFontStyle.STANDARD,
     val defaultEmojiSkinTone: EmojiSkinTone = EmojiSkinTone.DEFAULT,
     val emojiSizeScale: Float = 1.00f,

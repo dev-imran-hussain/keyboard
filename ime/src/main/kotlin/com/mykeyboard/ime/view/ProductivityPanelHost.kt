@@ -2,10 +2,12 @@ package com.mykeyboard.ime.view
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -29,6 +31,7 @@ import com.mykeyboard.data.productivity.EmojiCategory
 import com.mykeyboard.data.productivity.KaomojiAndSymbolsCatalog
 import com.mykeyboard.data.productivity.SymbolGroup
 import com.mykeyboard.language.StrokePoint
+import com.mykeyboard.ime.popup.KeyPopupController
 import java.io.File
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -118,6 +121,10 @@ class ProductivityPanelHost(
     private val emojiCategoryRow: LinearLayout
     private val emojiSkinToneBar: LinearLayout
     private val emojiGridView: EmojiGridView
+    // Kaomoji/symbol tile press preview — shares the Key Preview Popup switch and
+    // Key Popup Size slider with the main keyboard keys.
+    private val tilePopup = KeyPopupController(context)
+    private var tilePreviewEnabled: Boolean = true
     private val contentScroll: ScrollView
     private val contentColumn: LinearLayout
     private val bottomDivider: View
@@ -287,12 +294,21 @@ class ProductivityPanelHost(
         )
         searchBannerText.setTextColor(palette.textPrimary)
         emojiGridView.applyTheme(newTheme)
+        tilePopup.applyTheme(newTheme)
         handwritingCanvas?.applyTheme(newTheme)
         renderCurrentPanel()
     }
 
+    /** Key-preview popup prefs shared by the emoji grid and kaomoji/symbol tiles. */
+    fun updatePreviewPrefs(enabled: Boolean, scale: Float) {
+        tilePreviewEnabled = enabled
+        tilePopup.setScale(scale)
+        emojiGridView.setPreviewPrefs(enabled, scale)
+    }
+
     fun dismissPopups() {
         emojiGridView.dismissPopups()
+        tilePopup.dismiss()
     }
 
     fun showPanel(mode: PanelMode, inlineSearch: Boolean, query: String) {
@@ -1877,6 +1893,22 @@ class ProductivityPanelHost(
             )
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { onClick() }
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        if (tilePreviewEnabled && v.isAttachedToWindow) {
+                            tilePopup.showSimplePreview(
+                                v,
+                                RectF(0f, 0f, v.width.toFloat(), v.height.toFloat()),
+                                label
+                            )
+                        }
+                    }
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL -> tilePopup.dismiss()
+                }
+                false
+            }
         }
     }
 

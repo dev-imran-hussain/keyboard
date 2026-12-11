@@ -47,12 +47,20 @@ class KeyPopupController(
     }
 
     fun showKeyPreview(anchor: View, key: PositionedKey, label: String) {
+        showSimplePreview(anchor, key.rect, label)
+    }
+
+    /**
+     * Press preview for arbitrary cells (second-bar emoji/number chips, emoji grid
+     * cells, kaomoji/symbol tiles). [rect] is the cell bounds in [anchor] coords.
+     */
+    fun showSimplePreview(anchor: View, rect: RectF, label: String) {
         if (!anchor.isAttachedToWindow) return
-        val cellWidth = (key.rect.width() * 1.15f * popupScale).coerceAtLeast(42f * density * popupScale)
-        val cellHeight = (key.rect.height() * 1.22f * popupScale).coerceAtLeast(52f * density * popupScale)
+        val cellWidth = (rect.width() * 1.15f * popupScale).coerceAtLeast(42f * density * popupScale)
+        val cellHeight = (rect.height() * 1.22f * popupScale).coerceAtLeast(52f * density * popupScale)
         showPopup(
             anchor = anchor,
-            key = key,
+            rect = rect,
             items = listOf(label),
             selectedIndex = -1,
             cellWidth = cellWidth,
@@ -68,7 +76,7 @@ class KeyPopupController(
         val cellHeight = (key.rect.height() * 1.05f * altScale).coerceAtLeast(44f * density * altScale)
         showPopup(
             anchor = anchor,
-            key = key,
+            rect = key.rect,
             items = items,
             selectedIndex = selectedIndex.coerceIn(0, items.lastIndex),
             cellWidth = cellWidth,
@@ -94,7 +102,7 @@ class KeyPopupController(
 
     private fun showPopup(
         anchor: View,
-        key: PositionedKey,
+        rect: RectF,
         items: List<String>,
         selectedIndex: Int,
         cellWidth: Float,
@@ -105,13 +113,13 @@ class KeyPopupController(
         val totalWidth = (cellWidth * items.size).roundToInt().coerceAtLeast(1)
         val totalHeight = cellHeight.roundToInt().coerceAtLeast(1)
 
-        val desiredLeftInView = key.rect.centerX() - totalWidth / 2f
+        val desiredLeftInView = rect.centerX() - totalWidth / 2f
         val maxLeftInView = (anchor.width - totalWidth).toFloat().coerceAtLeast(0f)
         val clampedLeftInView = desiredLeftInView.coerceIn(0f, maxLeftInView)
 
         val xInWindow = (anchorLocation[0] + clampedLeftInView).roundToInt()
         val gapAboveKey = 6f * density
-        val yInWindow = (anchorLocation[1] + key.rect.top - totalHeight - gapAboveKey).roundToInt()
+        val yInWindow = (anchorLocation[1] + rect.top - totalHeight - gapAboveKey).roundToInt()
 
         currentAnchorLeftX = clampedLeftInView
         currentCellWidthPx = cellWidth

@@ -818,7 +818,7 @@ private fun HapticsAndTimingDetailSection(settingsRepository: SettingsRepository
             title = "Long-Press Delay",
             valueLabel = "${typing.longPressDelayMs} ms",
             value = typing.longPressDelayMs.toFloat(),
-            range = 200f..700f,
+            range = 150f..700f,
             onValueChange = { delay ->
                 settingsRepository.update {
                     it.copy(typing = it.typing.copy(longPressDelayMs = delay.roundToInt().toLong()))
