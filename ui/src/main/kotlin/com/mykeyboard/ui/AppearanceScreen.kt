@@ -1341,6 +1341,16 @@ fun AppearanceScreen(
                             }
                         )
                         ExpressiveSliderRow(
+                            title = "Number Pad Height",
+                            subtitle = "Height of the number pad (numpad) keyboard",
+                            valueLabel = "${(settings.typing.numpadHeightScale * 100).roundToInt()}%",
+                            value = settings.typing.numpadHeightScale,
+                            range = 0.50f..1.45f,
+                            onValueChange = { npScale ->
+                                settingsRepository.update { it.copy(typing = it.typing.copy(numpadHeightScale = npScale)) }
+                            }
+                        )
+                        ExpressiveSliderRow(
                             title = "Bottom Padding / Space",
                             subtitle = "Add ergonomic space between keyboard bottom and screen bottom",
                             valueLabel = "${settings.typing.keyboardBottomPaddingDp.roundToInt()} dp",
@@ -1549,6 +1559,16 @@ fun AppearanceScreen(
                             checked = settings.toolbar.showEmojiStrip,
                             onCheckedChange = { enabled ->
                                 settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
+                            }
+                        )
+                        ExpressiveSwitchRow(
+                            title = "Most-Used Emojis First",
+                            subtitle = "Show most-used emojis instead of recent ones on the second bar",
+                            checked = settings.toolbar.secondBarEmojiFrequent,
+                            onCheckedChange = { enabled ->
+                                settingsRepository.update {
+                                    it.copy(toolbar = it.toolbar.copy(secondBarEmojiFrequent = enabled))
+                                }
                             }
                         )
                         Text(

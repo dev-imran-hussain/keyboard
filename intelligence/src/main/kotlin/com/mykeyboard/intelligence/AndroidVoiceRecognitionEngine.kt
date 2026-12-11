@@ -43,14 +43,6 @@ class AndroidVoiceRecognitionEngine(
         voiceLocaleTag: String?,
         convertToHinglish: Boolean
     ): Flow<VoiceState> = callbackFlow {
-        if (!SpeechRecognizer.isRecognitionAvailable(appContext) &&
-            !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext))
-        ) {
-            trySend(VoiceState.Unavailable("No speech recognition service available on this device."))
-            close()
-            return@callbackFlow
-        }
-
         val resolvedLocale = resolveLocaleTag(language, voiceLocaleTag)
         val shouldConvertHinglish = convertToHinglish ||
             voiceLocaleTag.equals("hinglish", ignoreCase = true) ||
@@ -62,9 +54,31 @@ class AndroidVoiceRecognitionEngine(
 
         var currentRecognizer: SpeechRecognizer? = null
         var receivedAnySpeech = false
+        var stageIndex = 0
 
-        fun launchRecognizer(useOnDeviceOnly: Boolean) {
-            val recognizer = if (useOnDeviceOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Offline-first fallback chain: on-device (selected locale) → system
+        // (selected locale) → on-device en-US → system en-US. Voice keeps working
+        // (in English as a last resort) instead of erroring when the selected
+        // language has no offline pack and there is no network.
+        val onDeviceCapable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+        val systemAvailable = SpeechRecognizer.isRecognitionAvailable(appContext)
+        val stages = ArrayList<Pair<Boolean, String>>(4)
+        if (onDeviceCapable) stages.add(true to resolvedLocale)
+        if (systemAvailable) stages.add(false to resolvedLocale)
+        if (resolvedLocale != "en-US") {
+            if (onDeviceCapable) stages.add(true to "en-US")
+            if (systemAvailable) stages.add(false to "en-US")
+        }
+        if (stages.isEmpty()) {
+            trySend(VoiceState.Unavailable("No speech recognition service available on this device."))
+            close()
+            return@callbackFlow
+        }
+
+        fun launchRecognizer() {
+            val (useOnDeviceOnly, stageLocale) = stages[stageIndex]
+            val recognizer = if (useOnDeviceOnly) {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
             } else {
                 SpeechRecognizer.createSpeechRecognizer(appContext)
@@ -74,9 +88,9 @@ class AndroidVoiceRecognitionEngine(
 
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedLocale)
-                putExtra("android.speech.extra.LANGUAGE_PREFERENCE", resolvedLocale)
-                putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, resolvedLocale)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, stageLocale)
+                putExtra("android.speech.extra.LANGUAGE_PREFERENCE", stageLocale)
+                putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, stageLocale)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, useOnDeviceOnly)
             }
@@ -119,22 +133,24 @@ class AndroidVoiceRecognitionEngine(
                 }
 
                 override fun onError(error: Int) {
-                    val canFallbackToSystem = useOnDeviceOnly &&
-                        !receivedAnySpeech &&
-                        SpeechRecognizer.isRecognitionAvailable(appContext) &&
-                        (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                    val languageOrNetworkError =
+                        error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
                             error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
                             error == SpeechRecognizer.ERROR_NETWORK ||
                             error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                             error == SpeechRecognizer.ERROR_CLIENT ||
-                            error == SpeechRecognizer.ERROR_SERVER)
+                            error == SpeechRecognizer.ERROR_SERVER
+                    val canAdvanceStage = !receivedAnySpeech &&
+                        languageOrNetworkError &&
+                        stageIndex < stages.lastIndex
 
-                    if (canFallbackToSystem) {
+                    if (canAdvanceStage) {
                         runCatching { recognizer.destroy() }
                         if (activeRecognizer === recognizer) {
                             activeRecognizer = null
                         }
-                        launchRecognizer(useOnDeviceOnly = false)
+                        stageIndex++
+                        launchRecognizer()
                         return
                     }
 
@@ -151,7 +167,7 @@ class AndroidVoiceRecognitionEngine(
                         SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
                             trySend(
                                 VoiceState.Unavailable(
-                                    "Network or offline pack unavailable for $resolvedLocale."
+                                    "Voice input unavailable — check network or install the offline speech pack for $resolvedLocale."
                                 )
                             )
                         }
@@ -176,10 +192,7 @@ class AndroidVoiceRecognitionEngine(
             recognizer.startListening(intent)
         }
 
-        val canUseOnDeviceFirst = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext) &&
-            (resolvedLocale == "en-US" || !SpeechRecognizer.isRecognitionAvailable(appContext))
-        launchRecognizer(useOnDeviceOnly = canUseOnDeviceFirst)
+        launchRecognizer()
 
         awaitClose {
             val rec = currentRecognizer

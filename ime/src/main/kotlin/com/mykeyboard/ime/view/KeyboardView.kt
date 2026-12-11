@@ -103,6 +103,8 @@ class KeyboardView(
             newState.formFactor != lastFormFactor
         val visibilityChanged = newState.isInputViewVisible != state.isInputViewVisible ||
             newState.isGamingMode != state.isGamingMode
+        val numpadHeightActiveChanged =
+            (newState.keyboardMode == KeyboardMode.NUMBER_PAD) != (state.keyboardMode == KeyboardMode.NUMBER_PAD)
         state = newState
         touchHandler.updateSwipeTyping(
             typingPrefs.swipeTypingEnabled &&
@@ -112,6 +114,10 @@ class KeyboardView(
         if (layoutChanged && width > 0 && height > 0) {
             recomputeLayout(width, height)
         }
+        if (numpadHeightActiveChanged) {
+            // Height differs in NUMBER_PAD mode — re-measure with numpadHeightScale.
+            requestLayout()
+        }
         if (visibilityChanged) {
             updateRgbAnimationState()
         }
@@ -120,6 +126,7 @@ class KeyboardView(
 
     fun updatePreferences(prefs: TypingPreferences, advanced: AdvancedModePreferences = advancedPrefs) {
         val layoutSizingChanged = prefs.keyboardHeightScale != typingPrefs.keyboardHeightScale ||
+            prefs.numpadHeightScale != typingPrefs.numpadHeightScale ||
             prefs.keyGapScale != typingPrefs.keyGapScale ||
             advanced.formFactor != advancedPrefs.formFactor ||
             advanced.oneHandedWidthFraction != advancedPrefs.oneHandedWidthFraction ||
@@ -207,8 +214,14 @@ class KeyboardView(
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val baseRowCountHeight = if (isLandscape) 182f else 244f
         val floatingScale = if (state.formFactor == LayoutFormFactor.FLOATING) 0.86f else 1.0f
+        val numpadScale = if (state.keyboardMode == KeyboardMode.NUMBER_PAD) {
+            typingPrefs.numpadHeightScale.coerceIn(0.50f, 1.45f)
+        } else {
+            1.0f
+        }
         val targetHeightDp = baseRowCountHeight *
             typingPrefs.keyboardHeightScale.coerceIn(0.50f, 1.45f) *
+            numpadScale *
             (0.92f + 0.08f * typingPrefs.keySizeScale.coerceIn(0.85f, 1.50f)) *
             floatingScale
         val desiredHeight = (targetHeightDp * density).roundToInt()

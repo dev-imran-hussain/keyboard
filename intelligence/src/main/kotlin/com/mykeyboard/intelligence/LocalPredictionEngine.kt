@@ -112,7 +112,20 @@ class LocalPredictionEngine : PredictionEngine {
             bigramHits?.forEach { if (merged.size < maxResults) merged.add(it) }
         }
 
-        // 4. Sentence starters / top frequent fallback
+        // 4. Personal frequently-used words keep the bar relevant even when the
+        // built-in context is silent (names, terms, and phrases you type often).
+        if (merged.size < maxResults) {
+            val personalTop = learnedWordFreq[language]?.entries
+                ?.sortedByDescending { it.value }
+                ?.map { it.key }
+                .orEmpty()
+            for (word in personalTop) {
+                if (merged.size >= maxResults) break
+                merged.add(word)
+            }
+        }
+
+        // 5. Sentence starters / top frequent fallback
         if (merged.size < maxResults && lastWord.isEmpty()) {
             val starters = when (language) {
                 LanguageId.ENGLISH -> PredictionLexicons.englishStarters
@@ -122,7 +135,7 @@ class LocalPredictionEngine : PredictionEngine {
             starters.forEach { if (merged.size < maxResults) merged.add(it) }
         }
 
-        // 5. Frequent fallback even after unknown previous words so bar stays helpful
+        // 6. Frequent fallback even after unknown previous words so bar stays helpful
         if (merged.size < maxResults) {
             val fallback = when (language) {
                 LanguageId.ENGLISH -> PredictionLexicons.englishStarters
@@ -214,6 +227,14 @@ class LocalPredictionEngine : PredictionEngine {
                     break
                 }
             }
+        }
+        // Promote an exact match (the user already typed the full word) to the front.
+        val exactIdx = matches.indexOfFirst {
+            it.text.equals(targetPrefix, ignoreCase = language != LanguageId.HINDI)
+        }
+        if (exactIdx >= 0) {
+            val exact = matches.removeAt(exactIdx)
+            matches.add(0, exact.copy(score = exact.score + 200f))
         }
         // Surface at least one long word alongside short completions when prefix >= 2
         if (firstLongExtra != null && matches.size >= 3) {

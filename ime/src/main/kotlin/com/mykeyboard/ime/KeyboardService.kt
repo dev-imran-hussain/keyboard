@@ -2710,7 +2710,11 @@ class KeyboardService : InputMethodService(), TouchCallbacks, ProductivityPanelH
             gamingModeActive = state.isGamingMode,
             newToolbarPrefs = settings.toolbar,
             newAdvancedPrefs = settings.advanced,
-            newRecentEmojis = recentEmojisCache,
+            newRecentEmojis = if (settings.toolbar.secondBarEmojiFrequent) {
+                frequentEmojisCache
+            } else {
+                recentEmojisCache
+            },
             newSnippets = deps.snippetRepository.snippets.value,
             newVoiceLanguageLabel = voiceLabel
         )
