@@ -333,12 +333,12 @@ Settings are **not** stored in SQLite. `DataStoreSettingsRepository` uses `prefe
 | Preference group | Example keys |
 |---|---|
 | `LanguagePreferences` | `active_language`, `enabled_languages` (CSV), `hinglish_auto_convert_on_space` |
-| `TypingPreferences` | `key_size_scale`, `keyboard_height_scale`, `key_gap_scale`, `key_popup_size_scale`, `keyboard_bottom_padding_dp`, `feature_hub_height_scale`, `feature_hub_bottom_padding_dp`, `haptic_enabled`, `haptic_intensity`, `sound_enabled`, `sound_volume`, `long_press_delay_ms`, `backspace_repeat_interval_ms`, `show_key_preview_popup`, `swipe_typing_enabled`, `swipe_right_for_numbers` |
+| `TypingPreferences` | `key_size_scale`, `keyboard_height_scale`, `numpad_height_scale`, `key_gap_scale`, `key_popup_size_scale`, `keyboard_bottom_padding_dp`, `feature_hub_height_scale`, `feature_hub_bottom_padding_dp`, `haptic_enabled`, `haptic_intensity`, `sound_enabled`, `sound_volume`, `long_press_delay_ms` (default 250, floor 150), `backspace_repeat_interval_ms`, `show_key_preview_popup`, `voice_bar_color`, `voice_bar_gradient`, `voice_bar_text_scale`, `swipe_typing_enabled`, `swipe_right_for_numbers` |
 | `AppearancePreferences` | `active_theme_id`, `active_profile_id`, `rgb_animations_enabled`, `custom_font_name`, `custom_font_path` |
 | `ClipboardPreferences` | `clipboard_enabled`, `max_unpinned_entries`, `max_entry_bytes`, `retention_days` |
 | `AiPreferences` | 8 feature toggles, `translation_source_code`, `translation_target_code`, `suggestion_language_mode`, `custom_suggestion_languages`, `voice_language_code`, `added_voice_languages` |
 | `AdvancedModePreferences` | `form_factor`, `one_handed_width_fraction`, `split_gap_dp`, `cursor_gesture_enabled`, `cursor_gesture_sensitivity`, `gaming_mode_enabled`, `gaming_disable_sound`, `gaming_disable_haptics`, `gaming_disable_animations` |
-| `ToolbarPreferences` | `top_bar_tools`, `show_emoji_strip`, `active_font_style`, `default_emoji_skin_tone`, 4 size scales, gradient flags/colors, `toolbar_background_opacity`, `shortcut_highlight_color` |
+| `ToolbarPreferences` | `top_bar_tools`, `show_emoji_strip`, `toolbar_second_bar_emoji_frequent` (Recent ↔ Most Used, default false), `active_font_style`, `default_emoji_skin_tone`, 4 size scales, gradient flags/colors, `toolbar_background_opacity`, `shortcut_highlight_color` |
 | Misc | `incognito_mode`, `customize_prompt_shown` |
 
 Every write goes through `sanitize()`, so an out-of-range value can never reach DataStore regardless of caller.

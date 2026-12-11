@@ -75,7 +75,7 @@ Reports: `<module>/build/reports/tests/test/index.html`.
 
 | Suite | Tests | Focus |
 |---|---|---|
-| `LocalIntelligenceTest` (10) | short/long completions + spell offline · EN includes Hinglish while Hindi stays Devanagari · next-word bigrams · trigram context + learning + punctuation trimming · glide decode · **fast-path latency budget** · D→H voice converter preserving English | Prediction/spell/glide correctness + budget |
+| `LocalIntelligenceTest` (10) | short/long completions + spell offline (incl. exact-match promotion ahead of lexicon, never ahead of learned words) · EN includes Hinglish while Hindi stays Devanagari · next-word bigrams · trigram context + learning + punctuation trimming · glide decode · **fast-path latency budget** · D→H voice converter preserving English | Prediction/spell/glide correctness + budget |
 | `OfflineGrammarAndSentenceEngineTest` (4) | subject-verb mismatches · pronouns/contractions/duplicates/a-vs-an · sentence polish (punctuation/shorthand) · respects disabled toggle, privacy restriction, empty text | Grammar rules + gating |
 
 ### 3.5 `:ime` — 9 tests
@@ -153,6 +153,9 @@ class FeatureTest {
 | AI unavailable | No models installed → AI tab | `Unavailable` messages with Model Manager CTA; no crash |
 | Model install | Import a `.tflite` (and a corrupt one) | Valid model verifies + loads; corrupt rejected with error |
 | Voice | Tap mic first time | Runtime permission proxy → recognition → converted text (Hinglish preserved English) |
+| Voice fallback | Non-English locale without offline pack; then airplane mode | Session falls back to en-US stages instead of erroring; clear message only when every stage fails |
+| Second-bar emoji order | Toggle Recent ↔ Most Used | Page 1 swaps recent vs most-used set; default is Recent; persists across restart |
+| Number Pad Height | Move the slider (50–145 %) | Only the number pad resizes; alpha keyboard height unchanged; layout re-measures on mode switch |
 | Direct Boot | Reboot, type before first unlock | Keyboard appears and types; incognito forced; no clipboard capture |
 | Accessibility | TalkBack + large font + RTL | Keys announced; 12 sp floor respected; mirrored layout sensible |
 | API matrix | API 26, 28, 31, 33, 35 | API 26–27 GIF fallback; API 31+ amplitude haptics; API 33 sensitive-clip skipping |

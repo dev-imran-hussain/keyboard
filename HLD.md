@@ -55,7 +55,7 @@ Both surfaces share the same lazily-wired singletons from `MykeyboardApplication
 | Module | Type | Namespace | Depends on | Responsibility |
 |---|---|---|---|---|
 | `:app` | `com.android.application` | `com.mykeyboard.app` | all 7 | Manifest, `MykeyboardApplication`, launcher icon, backup/network configs, R8/signing/ABI splits |
-| `:core` | `kotlin-jvm` (pure JVM) | `com.mykeyboard.core.*` | coroutines only | Domain models (`KeyboardModels.kt`, 716 lines), `KeyboardStateMachine`, `InputController`/`CursorController`, `DispatcherProvider`, `UnicodeFontStyler` |
+| `:core` | `kotlin-jvm` (pure JVM) | `com.mykeyboard.core.*` | coroutines only | Domain models (`KeyboardModels.kt`, 724 lines), `KeyboardStateMachine`, `InputController`/`CursorController`, `DispatcherProvider`, `UnicodeFontStyler` |
 | `:ime` | `com.android.library` | `com.mykeyboard.ime` | `:core`, `:language`, `:intelligence`, `:data`, `:privacy` | `KeyboardService`, `KeyboardView`/`KeyRenderer`/`KeyboardLayoutManager`, `TouchHandler`, popups, `ToolbarSuggestionView`, `ProductivityPanelHost`, `ClipboardMonitor`, `FeedbackController` |
 | `:language` | `kotlin-jvm` (pure JVM) | `com.mykeyboard.language` | `:core` | `LanguageEngine` + 3 engines, `OfflineTransliterationEngine`, `DevanagariUnicodeComposer`, `HandwritingRecognizer`, `HinglishLexicon`, `LanguageDetector` |
 | `:intelligence` | `com.android.library` | `com.mykeyboard.intelligence` | `:core`, `:data`, WorkManager, LiteRT, ML Kit | `LocalPredictionEngine`, `SymSpellChecker`, `OfflineGrammarAndSentenceEngine`, `LiteRtSummarizationEngine`, `MlKitTranslationEngine`, `AndroidVoiceRecognitionEngine`, `LiteRtModelManager`, `ModelDownloadWorker` |
@@ -142,7 +142,7 @@ Migrations are explicit (`MIGRATION_1_2`, `MIGRATION_2_3`); schemas are exported
 
 ## 7. Rendering Architecture
 
-- **IME:** `KeyboardView` (custom `View`) + `KeyRenderer` (static cache, pre-allocated `Paint`s, vector-drawn icons, ≥4.5:1 onAccent computation) + `PanelDrawables` (M3 tonal ramp from `KeyboardThemeTokens`). `ToolbarSuggestionView` (1,382 lines) draws the dual-strip toolbar + suggestion chips on Canvas. `ProductivityPanelHost` (1,895 lines) hosts panels with a 48 dp bottom dock.
+- **IME:** `KeyboardView` (custom `View`) + `KeyRenderer` (static cache, pre-allocated `Paint`s, vector-drawn icons, ≥4.5:1 onAccent computation) + `PanelDrawables` (M3 tonal ramp from `KeyboardThemeTokens`). `ToolbarSuggestionView` (1,528 lines) draws the dual-strip toolbar + suggestion chips on Canvas (Row 2 emoji page = recent/most-used, hidden on the number pad; teal voice Listening pill). `ProductivityPanelHost` (1,927 lines) hosts panels with a 48 dp bottom dock.
 - **Settings:** Jetpack Compose + Material 3 Expressive (`MykeyboardTheme`, `DesignComponents`, `AppIcons` — bundled vectors instead of `material-icons-extended` for ~25 MB DEX savings). Adaptive: `NavigationBar` ↔ `NavigationRail`, two-pane on wide windows.
 - **Theme pipeline:** `ThemeConfig` (persisted) → `toTokens()` (transparency → key alpha, floor 28/255) → `KeyboardThemeTokens` (runtime) → `PanelPalette.from(tokens)` (panels) + `KeyRenderer` (keys). Bitmap/typeface loads are cached by path/key and released on `onTrimMemory`.
 

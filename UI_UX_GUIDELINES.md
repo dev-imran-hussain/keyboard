@@ -40,14 +40,15 @@
 └───────────────────────────────────────────────────────┘
 ```
 
-### 2.1 Toolbar & suggestion strip (`ToolbarSuggestionView`, 1,382 lines)
+### 2.1 Toolbar & suggestion strip (`ToolbarSuggestionView`, 1,528 lines)
 
 - **Dual-strip model:** Row 1 shows *either* the tool strip *or* suggestions; the hub icon switches between them with a gradient-wave ripple + width/alpha crossfade. When a suggestion exists, the strip auto-switches to suggestions; tapping the hub (or clearing composing) returns to tools.
 - **Default tools** (`ToolbarTool.DEFAULT_BAR`): Fonts · Emoji · GIFs · Clipboard · Draw · Translate · Settings. All 14 tools are selectable in Appearance → Toolbar.
-- **Row 2** is a two-page swipeable strip: page 1 = recent emoji, page 2 = number row; snapping via `snapRow2ToPage` (fling velocity clamped).
+- **Row 2** is a two-page swipeable strip: page 1 = recent **or most-used** emoji (`Second Bar Emoji Order` segmented toggle, default Recent), page 2 = number row; snapping via `snapRow2ToPage` (fling velocity clamped). Row 2 is **hidden while the number pad is active**.
 - **Sizing:** `toolbarSizeScale` 0.95 default, `toolbarItemScale` 1.30, `suggestionSizeScale` 1.20; "second bar" scales independently so the emoji/number strip can be sized without changing row 1.
-- **Highlight:** `shortcutHighlightColor` (default `0xFFFFB300`) marks shortcut-expansion chips.
+- **Highlight:** `shortcutHighlightColor` (default `0xFFFFB300`) sets shortcut-expansion chips.
 - **Gradient:** optional horizontal gradient (`toolbarGradientEnabled`, start/end colors) with `toolbarBackgroundOpacity` 0.25–1.0; the gradient animates as a slow wave only when animations are enabled.
+- **Voice Listening banner:** teal pill (`voiceBarColor`, optional `voiceBarGradient`, `voiceBarTextScale` — Appearance → Voice Input Bar) showing 🎤 + "Listening..." + an uppercase language chip, with a red stop control.
 
 ### 2.2 Keyboard grid (`KeyboardLayoutManager`)
 
@@ -143,13 +144,13 @@ Rule: **spatial springs may overshoot; effect springs never do.**
 |---|---|---|
 | Tap | Commit key | Press visual immediate; commit on up |
 | Roll-over | Slide finger across keys; each key commits once | Multi-touch tracked per pointer |
-| Long-press | Open alternates popup (or caps-lock on shift) | 200–700 ms (default 350 ms) |
+| Long-press | Open alternates popup (or caps-lock on shift) | 150–700 ms (default 250 ms) |
 | Drag over alternates | Highlight moves with finger; release commits | Hysteresis from popup center |
 | Backspace hold | Accelerating repeat | 25–120 ms (default 55 ms) |
 | Spacebar drag | Cursor left/right | 24 px slop, 32 px per step × sensitivity 0.5–2.0 |
 | Swipe right on letter | Open number pad | ≥80 px (default 160 px), 1.9× horizontal dominance |
 | Glide across letters | Decode word | ~53 px movement, path downsampled and scored |
-| Emoji long-press | Variation popup (skin tone/gender/family) | Same 350 ms |
+| Emoji long-press | Variation popup (skin tone/gender/family) | Same 250 ms (default) |
 | Hardware bounce | Duplicate `DOWN` within 8 ms ignored | — |
 
 ### 4.2 Companion app navigation
@@ -206,6 +207,7 @@ Every panel has a **48 dp bottom dock** with an active pill and vector icons; th
 | Privacy | Plain, non-alarming | "Suggestions are off in password fields." |
 | Destructive | Explain scope + what survives | "Clear unpinned — pinned clips stay." |
 | Clipboard limit | Explain both options | "Clipboard is full. Increase the limit or clear old clips." |
+| Voice listening | State + language, stop is explicit | Pill: 🎤 "Listening..." · `HI` chip → red stop |
 | Localization | All strings `en` + `hi`; `resourceConfigurations = [en, hi]` | Subtype labels: English / हिन्दी |
 
 **Tone:** neutral, concise, second person, no exclamation marks, no marketing language inside the keyboard.
@@ -217,7 +219,7 @@ Every panel has a **48 dp bottom dock** with an active pill and vector icons; th
 | Screen | Purpose | Key components |
 |---|---|---|
 | `HomeScreen` | First-run + ongoing setup | `ImeSetupCard` with real enable/select status, step rows, keyboard preview, shortcuts to Studio/Tools |
-| `AppearanceScreen` | Theme gallery + color studio | `ThemeGalleryCard` grid (7 built-ins + customs), `KeyboardColorStudioCard` (RGB/HSV sliders, key style, transparency), photo import, font import, toolbar customization (14 tools, sizes, gradient, opacity), live `InteractiveKeyboardPreview` |
+| `AppearanceScreen` | Theme gallery + color studio | `ThemeGalleryCard` grid (7 built-ins + customs), `KeyboardColorStudioCard` (RGB/HSV sliders, key style, transparency), photo import, font import, toolbar customization (14 tools, sizes, gradient, opacity), sizing sliders (Keyboard Height → Bottom Padding → Feature Hub Height → **Number Pad Height**), **Second Bar Emoji Order** segmented toggle (`Recent | Most Used`, default Recent), Voice Input Bar styling, live `InteractiveKeyboardPreview` |
 | `ProductivityManagersScreen` | Clipboard / snippets / shortcuts / contacts / GIFs | Tabs with search, pin/delete, retention controls, SAF import |
 | `IntelligenceSettingsScreen` | 8 AI toggles + model manager | Feature switches with explanations, suggestion language mode, translation source/target, voice language list, model cards (runtime state, verified checksum, delete) |
 | `SettingsHubScreen` | Languages, profiles/modes, haptics/timing, privacy, about | `SettingsCategoryListItem` list → detail content; ≥1 language enforced with inline explanation; profile create/switch/delete; clipboard retention; incognito; emoji history clear |

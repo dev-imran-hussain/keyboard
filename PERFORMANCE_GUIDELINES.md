@@ -1,7 +1,7 @@
 # Mykeyboard — Performance Guidelines
 
 > **North star:** a key press must feel instantaneous on a low-end Android 8.0 device: visual feedback on `ACTION_DOWN`, text committed within the same frame budget, suggestions arriving later without ever blocking input.
-> **Derived from:** `KeyboardService` (2,937 lines), `KeyRenderer`, `KeyboardView`, `TouchHandler`, `LocalPredictionEngine`, `SymSpellChecker`, `LiteRtModelManager`, `ThemeAssetStorage`, `AnimatedGifView`, plus the latency tests in `:ime`/`:intelligence`. Existing `*.md` files were ignored.
+> **Derived from:** `KeyboardService` (2,963 lines), `KeyRenderer`, `KeyboardView`, `TouchHandler`, `LocalPredictionEngine`, `SymSpellChecker`, `LiteRtModelManager`, `ThemeAssetStorage`, `AnimatedGifView`, plus the latency tests in `:ime`/`:intelligence`. Existing `*.md` files were ignored.
 
 ---
 

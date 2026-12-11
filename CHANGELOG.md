@@ -10,6 +10,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+### Added
+- **Second-bar emoji order** — `Recent | Most Used` segmented toggle (default **Recent**) in Appearance under the Second Emoji bar; drives the second bar's Page 1 set (`ToolbarPreferences.secondBarEmojiFrequent`).
+- **Number Pad Height** slider (50–145 %, `numpadHeightScale`) in Keys/Popups & Board Geometry directly below Feature Hub Height; applies only while the number pad is active.
+- **Key Popup Size reaches every popup** — shared `KeyPopupController.showSimplePreview()` scales number-bar, second-bar, emoji/kaomoji, and press popups with `keyPopupSizeScale`.
+- **Voice Listening bar restyle** — teal pill with 🎤 + "Listening..." + uppercase language chip + red stop; color/gradient/text-size settings under Appearance → Voice Input Bar (`voiceBarColor`, `voiceBarGradient`, `voiceBarTextScale`).
+- **Offline-first voice fallback chain** — on-device (selected locale) → system (selected locale) → on-device `en-US` → system `en-US`, with actionable error copy when every stage fails.
+
+### Changed
+- Long-press alternates popup default **350 → 250 ms**; slider and `sanitize()` floor **200 → 150 ms** (`TouchHandler.updateTiming`, `SettingsRepository`).
+- Next-word suggestions surface personal frequent words after the context stages; completions promote exact matches without ever outranking personal learned words.
+- Second bar hides while the number pad is active.
+
+### Fixed
+- Numeric/phone field detection uses the official `InputType.TYPE_MASK_CLASS` / `TYPE_MASK_VARIATION` constants — ALPHA ↔ NUMBER_PAD auto-switch works (`69155b6`).
+- Clipboard at-limit notice re-shows when the keyboard reopens (force-show on `onStartInputView`).
+- Non-English voice locales no longer die with a raw "network / offline pack unavailable" error when an `en-US` stage can serve the session.
+
+### Removed
+- "Default Emoji Skin Tone" picker from Appearance (`bfa6083`); the emoji variation long-press popup still offers tones.
+- Feature Hub Bottom Padding setting from the UI (preference key retained, ignored).
+- Swipe-right-to-numbers settings toggle (the feature itself remains permanently enabled).
+
 ### Planned
 - Room migration tests (v1 → v2 → v3) and a CI lint gate.
 - Compose UI tests and screenshot/contrast goldens for all 7 built-in themes.
@@ -23,7 +45,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 First release candidate: complete offline IME, companion app, productivity suite, and privacy model.
 
 ### Added — Keyboard core
-- `KeyboardService` (2,937 lines) with an explicit **Fast Path** (synchronous key commit/render) and **Intelligence Path** (cancellable async suggestions/AI).
+- `KeyboardService` (2,963 lines) with an explicit **Fast Path** (synchronous key commit/render) and **Intelligence Path** (cancellable async suggestions/AI).
 - Custom Canvas keyboard: `KeyboardView`, `KeyRenderer` (zero-allocation `draw()`, vector icons, automatic ≥4.5:1 on-accent), `KeyboardLayoutManager` (QWERTY, Devanagari, symbols ×2, number pad).
 - `TouchHandler`: roll-over typing, 8 ms hardware-bounce dedup, long-press alternates with drag-to-select, accelerating backspace repeat (25–120 ms), spacebar cursor gesture, swipe-right-to-numbers, glide typing.
 - `GraphemeClusterHelper`: emoji-safe backspace for surrogate pairs, skin tones, variation selectors, keycaps, regional-indicator flags, and ZWJ sequences.
@@ -41,12 +63,12 @@ First release candidate: complete offline IME, companion app, productivity suite
 - Handwriting: finger-drawing canvas with guidelines and `HandwritingRecognizer` (29 English + 21 Hindi templates, cloud-distance scoring with closed-loop/top-bar biases).
 
 ### Added — Offline intelligence
-- `LocalPredictionEngine`: prefix completions (personal-first, bucketed, case-preserving), next-word prediction (personal bigram → trigram → bigram → starters → frequent), Glide decoding, bounded adaptive learning with `clearLearnedHistory()`.
+- `LocalPredictionEngine`: prefix completions (personal-first, bucketed, case-preserving, exact-match promotion), next-word prediction (personal bigram → trigram → bigram → personal frequent words → starters → frequent), Glide decoding, bounded adaptive learning with `clearLearnedHistory()`.
 - `SymSpellChecker`: symmetric-delete index + phonetic skeletons + Damerau-Levenshtein, preserving proper nouns, numbers, URLs/emails, and capitalization.
 - `OfflineGrammarAndSentenceEngine`: subject-verb, pronoun, contraction, duplicate-word, `a`/`an` rules plus sentence polish — **suggestions only**.
 - `LiteRtModelManager` + `LiteRtSummarizationEngine`: SHA-256 verification, 256 MB RAM guard, 90 s idle unload, `ModelDownloadWorker` with Range-resume and post-download hash check.
 - `MlKitTranslationEngine`: on-device packs, explicit download/delete only, no silent downloads.
-- `AndroidVoiceRecognitionEngine` + `DevanagariToHinglishConverter` + `VoiceLanguageCatalog` (Auto + 18 additional presets).
+- `AndroidVoiceRecognitionEngine` (offline-first 4-stage locale fallback chain) + `DevanagariToHinglishConverter` + `VoiceLanguageCatalog` (Auto + 18 additional presets).
 - Uniform `AiResult` (`Success`/`Unavailable`/`Error`) degradation contract.
 
 ### Added — Productivity

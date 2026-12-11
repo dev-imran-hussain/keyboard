@@ -79,21 +79,21 @@ Built in Jetpack Compose with a calm **Blush Pink & Soft Mauve** tonal identity,
 - **English, Hindi (Devanagari), & Hinglish:** Cycle enabled languages directly from the Spacebar or 🌐 key.  
 - **Devanagari Unicode Composer:** Smart consonant \+ matra attachment, orphan-matra conversion, virama conjuncts, and NFC normalization.  
 - **Offline Hinglish Transliteration:** Frequency-ordered lexicon \+ prefix lookup \+ phonetic beam search for out-of-vocabulary words and names.  
-- **Power Gestures:** Multi-touch roll-over typing, long-press alternates with drag-to-select, spacebar cursor control, swipe-right for Number Pad, and offline glide typing.  
+- **Power Gestures:** Multi-touch roll-over typing, long-press alternates with drag-to-select (250 ms default), spacebar cursor control, swipe-right for Number Pad, and offline glide typing.  
 - **Grapheme-Safe Backspace:** Deletes complete extended grapheme clusters (ZWJ emojis, flags, skin tones, keycaps) cleanly in one tap.  
 - **12 Stylish Unicode Fonts:** Bold, Italic, Gothic, Script, Typewriter, Double-Struck, Small-Caps, Circled, Fullwidth, and more (Devanagari passes through untouched).
 
 ### 🧰 Productivity Hub (9 Panel Modes)
 
 - **Smart Clipboard:** SHA-256 deduplication, pinning, paged search, retention limits (count/size/age), and an at-limit notice instead of silent eviction.  
-- **Unicode 16.0 Emoji Catalog:** 1,906 emojis across 9 categories with trilingual search (EN/HI/Hinglish), skin-tone variations, and recent/frequent history.  
+- **Unicode 16.0 Emoji Catalog:** 1,906 emojis across 9 categories with trilingual search (EN/HI/Hinglish), skin-tone variations, and recent/frequent history — with a **Recent | Most-Used** toggle for the second emoji bar (default Recent).  
 - **Snippets, Shortcuts & Quick Contacts:** Reusable categorized snippets, single-word trigger expansions, 6 date/time format presets, and manually entered quick contacts.  
 - **Local GIFs & Handwriting:** Import GIFs via SAF into app-private storage (sent via `commitContentUri`), plus a template-based English & Hindi handwriting pad.
 
 ### 🧠 100% On-Device Intelligence
 
-- **In-Memory Prediction & Spell Check:** `< 1 ms` bucketed prefix completions, personal bigram/trigram next-word prediction, and SymSpell correction that preserves URLs, emails, and proper nouns.  
-- **Suggestion-Only AI:** Rule-based grammar & sentence polish, optional LiteRT summarization (with 256 MB RAM guard & 90 s idle unload), optional ML Kit offline translation packs, and voice typing with Devanagari → Hinglish conversion.  
+- **In-Memory Prediction & Spell Check:** `< 1 ms` bucketed prefix completions with exact-match promotion, personal-word + bigram/trigram next-word prediction, and SymSpell correction that preserves URLs, emails, and proper nouns.  
+- **Suggestion-Only AI:** Rule-based grammar & sentence polish, optional LiteRT summarization (with 256 MB RAM guard & 90 s idle unload), optional ML Kit offline translation packs, and voice typing with Devanagari → Hinglish conversion plus an offline-first fallback chain (selected locale → `en-US`).  
 - **Graceful Degradation:** Missing models or packs surface clear `Unavailable` prompts (e.g., *"Open Model Manager"*) and never crash or download silently.
 
 ---
@@ -185,4 +185,5 @@ Every aspect of the codebase is documented in detail:
 **Current Version:** `1.0.0-rc1` (`versionCode 10`)
 
 - ✅ Core Canvas IME, Trilingual Engines, Offline Intelligence, Productivity Panels, Themes/Profiles, M3 Companion App, Privacy Gates.  
+- ✅ **Post-RC refinements:** shared popup sizing, second-bar emoji order toggle, Number Pad Height slider, faster long-press popups (250 ms), personal-word suggestions, offline-first voice fallback.  
 - 🚧 **Next for 1.0.0 GA:** On-device QA matrix (API 26–35), Room migration tests, release performance profiling, CI lint gate, and Play Store assets.

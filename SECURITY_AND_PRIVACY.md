@@ -101,7 +101,7 @@ Practical effect in a password field: no suggestion chips, no spell/grammar, no 
 | Transliteration | ✅ lexicon + beam search | — | Never |
 | Summarization | ✅ LiteRT on-device | Model install | Never |
 | Translation | ✅ ML Kit on-device model | Pack download | Never |
-| Voice | OS recognizer (may use the device's configured recognizer, possibly online) | Mic tap + runtime permission | Depends on the system recognizer — **documented limitation** |
+| Voice | OS recognizer (may use the device's configured recognizer, possibly online); **offline-first**: each session tries on-device (selected locale) → system (selected locale) → on-device `en-US` → system `en-US` before failing | Mic tap + runtime permission | Offline stages preferred; privacy still depends on the system recognizer when the chain reaches an online stage — **documented limitation** |
 
 - **No silent downloads.** `MlKitTranslationEngine` "never initiates silent background downloads"; `ModelDownloadWorker` is scheduled only from explicit UI actions with user-supplied HTTPS URL + SHA-256.
 - **Integrity:** downloaded models are verified with SHA-256 (16 KB streaming buffer) before being registered; mismatches delete the partial file and surface an error.

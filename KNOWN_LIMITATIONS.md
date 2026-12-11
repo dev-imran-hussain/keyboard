@@ -14,7 +14,7 @@
 | 1.3 | **No DataStore persistence test** | Only `InMemorySettingsRepository` update paths are covered | Hydration/round-trip regressions could escape | Add DataStore round-trip test |
 | 1.4 | **No UI/Compose or screenshot tests** | No Paparazzi/Roborazzi/Compose test deps | Visual/contrast regressions only caught by `ThemeConfigTest` math | Add goldens for 7 themes |
 | 1.5 | **No lint gate in CI** | Workflow runs `test` + `assemble` only | Lint issues are not blocking | Add `lintRelease` with `abortOnError` |
-| 1.6 | **Single-commit history** | `git log` shows one merge commit | Provenance of individual changes is unavailable; changelog is reconstructed from code | Rely on exported schemas + this doc set going forward |
+| 1.6 | **Early history is squashed** | Pre-PR history derives from a single merge commit; later work lands as PRs (#1–#4) with CI-built APKs | Provenance of the earliest changes is unavailable; changelog is reconstructed from code + PR summaries | Rely on exported schemas, PRs, and this doc set going forward |
 
 ---
 
@@ -43,7 +43,7 @@
 | 3.3 | **Translation requires ML Kit packs** | `MlKitTranslationEngine` never downloads silently; `isPairDownloaded` gate | Translation is unavailable until the user downloads each pair |
 | 3.4 | **Half of ML Kit languages are not downloaded by default** | Pack-per-language design | First use of a new language needs a download step |
 | 3.5 | **Voice may be online** | `AndroidVoiceRecognitionEngine` uses the device's configured recognizer via `RecognizerIntent` | Privacy depends on the system recognizer; the app cannot guarantee offline recognition |
-| 3.6 | **Voice depends on Google/OS speech service availability** | `isOfflineVoiceAvailable()` reports device capability; absence yields `Unavailable` | No voice typing on devices without a recognizer |
+| 3.6 | **Voice depends on Google/OS speech service availability** | `isOfflineVoiceAvailable()` reports device capability; sessions fall back through on-device/system × (selected locale → `en-US`) stages, and only total stage failure yields `Unavailable` | No voice typing on devices with no recognizer at all; locales without packs/system service degrade to `en-US` recognition |
 | 3.7 | **Grammar/sentence engines are rule-based** | `OfflineGrammarAndSentenceEngine` uses deterministic rules | No semantic/contextual rewriting; rule coverage is finite (subject-verb, pronouns, contractions, duplicates, `a`/`an`, punctuation) |
 | 3.8 | **No generative drafting** | No LLM feature in code | No rewrite/tone/summarize-from-prompt capabilities |
 | 3.9 | **Model RAM ceiling** | `hasSufficientMemory` refuses load below 256 MB available or in low-memory state | Large models cannot load on constrained devices (`INCOMPATIBLE_LOW_RAM`) |

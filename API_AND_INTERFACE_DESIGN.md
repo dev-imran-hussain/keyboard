@@ -167,7 +167,7 @@ sealed interface AiResult<out T> {
 | `SentenceCorrectionEngine` | `suspend fun correctSentence(text, language): AiResult<SentenceCorrection>` | Suggestion-only; never auto-rewrites |
 | `SummarizationEngine` | `suspend fun summarize(text, maxSentences=3): AiResult<String>` | Requires verified LiteRT model |
 | `TranslationEngine` | `suspend fun getSupportedLanguages(): AiResult<List<TranslationLanguageOption>>`; `suspend fun isPairDownloaded(source, target): Boolean`; `suspend fun downloadLanguage(tag): AiResult<Unit>`; `suspend fun deleteLanguage(tag): AiResult<Unit>`; `suspend fun translate(text, source, target): AiResult<String>` | `downloadLanguage` only from explicit user action |
-| `VoiceRecognitionEngine` | `fun isOfflineVoiceAvailable(): Boolean`; `fun startListening(language): Flow<VoiceState>`; `fun startListening(language, localeTag: String?, convertToHinglish: Boolean): Flow<VoiceState>`; `fun stopListening()` | `Flow<VoiceState>` emits `Listening → Partial* → Final` or `Unavailable`/`Error` |
+| `VoiceRecognitionEngine` | `fun isOfflineVoiceAvailable(): Boolean`; `fun startListening(language): Flow<VoiceState>`; `fun startListening(language, localeTag: String?, convertToHinglish: Boolean): Flow<VoiceState>`; `fun stopListening()` | `Flow<VoiceState>` emits `Listening → Partial* → Final` or `Unavailable`/`Error`; each session runs an offline-first 4-stage fallback chain (on-device/system × selected locale → `en-US`) before failing |
 | `ModelManager` | `fun observeModels(): Flow<List<ModelMetadataItem>>`; `suspend fun importLocalModel(...): AiResult<ModelMetadataItem>`; `suspend fun scheduleHttpsDownload(...): AiResult<Unit>`; `suspend fun verifyModel(id): AiResult<Unit>`; `suspend fun getOrLoadInterpreter(id): AiResult<Interpreter>`; `suspend fun unloadAllHeavyModels()`; `suspend fun deleteModel(id)`; `fun observeRuntimeState(id): StateFlow<ModelRuntimeState>` | SHA-256 mandatory for HTTPS; 256 MB RAM guard; 90 s idle unload |
 
 `SuggestionCandidate(text: String, score: Float)` is the currency between engines and the UI; `KeyboardService` maps it to `SuggestionChip` by tagging its source (`isNextWordPrediction`, `isSpellingCorrection`, `isTransliteration`, `isPrimary`).
@@ -201,7 +201,7 @@ interface SettingsRepository {
 ```
 
 - `update {}` is **synchronous and lock-free for callers** (CAS loop then async persist + `sanitize()`).
-- `BasicKeyboardSettings` exposes grouped preferences plus convenience getters (`activeLanguage`, `keySizeScale`, `hapticIntensity`, `soundVolume`, `longPressDelayMs`, `backspaceRepeatIntervalMs`, `showKeyPreviewPopup`, `activeThemeId`, `activeProfileId`, `rgbAnimationsEnabled`, …).
+- `BasicKeyboardSettings` exposes grouped preferences plus convenience getters (`activeLanguage`, `keySizeScale`, `numpadHeightScale`, `hapticIntensity`, `soundVolume`, `longPressDelayMs` (default 250, clamped 150–700), `backspaceRepeatIntervalMs`, `showKeyPreviewPopup`, `voiceBarTextScale`, `activeThemeId`, `activeProfileId`, `rgbAnimationsEnabled`, …).
 - `DataStoreSettingsRepository` adds `ensureHydrated()`, `suspend fun hydrate()`, and `isUserUnlocked()`.
 
 ### 5.3 Clipboard

@@ -1,6 +1,6 @@
 # Mykeyboard — Development Roadmap
 
-> **Current position:** `versionName = "1.0.0-rc1"`, `versionCode = 10`, 8 Gradle modules, ~29,600 lines of Kotlin, 68 JVM unit tests, single commit history (`d491e8c`) — i.e. the codebase is at **release-candidate for the first public build**, with device QA and hardening remaining.
+> **Current position:** `versionName = "1.0.0-rc1"`, `versionCode = 10`, 8 Gradle modules, ~29,600 lines of Kotlin, 68 JVM unit tests, PR-based history (PRs #1–#4) — i.e. the codebase is at **release-candidate for the first public build**, with device QA and hardening remaining.
 > **Derived from:** the Gradle build files, module contents, tests, and CI workflow — not from any pre-existing roadmap markdown.
 
 ---
@@ -75,6 +75,18 @@
 - [x] Backup/data-extraction exclusion, network security config, FileProvider scoping.
 - [x] ProGuard keep/strip rules; signed ABI-split release; CI verify + publish.
 - [x] 68 unit tests across 18 suites.
+
+### Phase 5.5 — Post-RC UX & reliability refinements ✅
+
+- [x] Shared **Key Popup Size** for number-bar, second-bar, emoji/kaomoji, and press popups (`showSimplePreview`).
+- [x] Second bar hidden while the number pad is active; voice Listening bar restyled (teal pill, language chip, red stop) with color/gradient/text-size settings.
+- [x] **Second Bar Emoji Order** segmented toggle `Recent | Most Used` (default Recent).
+- [x] **Number Pad Height** slider (numpad-only, below Feature Hub Height).
+- [x] Faster long-press popups (default 250 ms, floor 150 ms).
+- [x] Personal frequent-word next-word stage + exact-match completion promotion (never ahead of learned words).
+- [x] Offline-first 4-stage voice fallback chain (selected locale → `en-US`) with actionable error copy.
+- [x] Numeric/phone field detection via official `InputType.TYPE_MASK_CLASS`; clipboard limit notice re-shown on keyboard reopen.
+- [x] Removed: Default Emoji Skin Tone picker, Feature Hub Bottom Padding option, swipe-right toggle (feature kept).
 
 ---
 

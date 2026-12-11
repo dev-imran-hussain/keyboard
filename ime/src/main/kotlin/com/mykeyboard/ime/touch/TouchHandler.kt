@@ -75,7 +75,7 @@ class TouchHandler(
     }
 
     fun updateTiming(longPressDelayMs: Long, backspaceRepeatMs: Long) {
-        longPressTimeoutMs = longPressDelayMs.coerceIn(200L, 700L)
+        longPressTimeoutMs = longPressDelayMs.coerceIn(150L, 700L)
         repeatIntervalMs = backspaceRepeatMs.coerceIn(25L, 120L)
     }
 
