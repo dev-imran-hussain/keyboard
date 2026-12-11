@@ -175,6 +175,7 @@ class LocalPredictionEngine : PredictionEngine {
 
         val matches = ArrayList<SuggestionCandidate>(maxResults)
         val seen = HashSet<String>(maxResults * 2)
+        var personalCount = 0
 
         // 1. Personal learned words matching prefix (highest relevance for user vocabulary)
         val personalMap = learnedWordFreq[language]
@@ -191,6 +192,7 @@ class LocalPredictionEngine : PredictionEngine {
                 val formatted = formatMatch(word)
                 if (seen.add(formatted)) {
                     matches.add(SuggestionCandidate(text = formatted, score = 120f + freq.coerceAtMost(30)))
+                    personalCount++
                     if (matches.size >= maxResults) return matches
                 }
             }
@@ -228,13 +230,14 @@ class LocalPredictionEngine : PredictionEngine {
                 }
             }
         }
-        // Promote an exact match (the user already typed the full word) to the front.
+        // Promote a lexicon exact match (the user already typed the full word),
+        // but never ahead of personal learned words.
         val exactIdx = matches.indexOfFirst {
             it.text.equals(targetPrefix, ignoreCase = language != LanguageId.HINDI)
         }
-        if (exactIdx >= 0) {
+        if (exactIdx >= personalCount) {
             val exact = matches.removeAt(exactIdx)
-            matches.add(0, exact.copy(score = exact.score + 200f))
+            matches.add(personalCount, exact.copy(score = exact.score + 200f))
         }
         // Surface at least one long word alongside short completions when prefix >= 2
         if (firstLongExtra != null && matches.size >= 3) {
