@@ -32,6 +32,7 @@ import com.mykeyboard.core.model.SuggestionChip
 import com.mykeyboard.core.model.ThemeType
 import com.mykeyboard.core.model.ToolbarPreferences
 import com.mykeyboard.core.model.ToolbarTool
+import com.mykeyboard.ime.popup.KeyPopupController
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -163,6 +164,8 @@ class ToolbarSuggestionView(
     private val dismissRect = RectF()
     private val row2PageToggleRect = RectF()
     private val voiceBannerRect = RectF()
+    private val voiceStopRect = RectF()
+    private val voicePillRect = RectF()
 
     private val row1ScrollItems = ArrayList<StripItem>()
     private val suggestionItems = ArrayList<Pair<RectF, SuggestionChip>>()
@@ -199,6 +202,28 @@ class ToolbarSuggestionView(
     private var isIncognito: Boolean = false
     private var isVoiceListening: Boolean = false
     private var voiceLanguageLabel: String = ""
+    // Second-bar press previews — shares the Key Preview Popup switch & Key Popup Size
+    // slider with the main keyboard keys.
+    private val row2Popup = KeyPopupController(context)
+    private var previewPopupEnabled: Boolean = true
+    // Voice "Listening..." banner style — customized in Appearance > Voice Input Bar.
+    private var voiceBarColor: Int = 0xFF1B4D45.toInt()
+    private var voiceBarGradient: Boolean = false
+    private var voiceBarTextScale: Float = 1.0f
+    private val voicePillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val voiceStopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val voiceSquarePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val voiceChipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val voiceLabelTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.DEFAULT_BOLD
+        color = 0xFFFFFFFF.toInt()
+    }
+    private val voiceChipTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.DEFAULT_BOLD
+        color = 0xFFFFFFFF.toInt()
+    }
     private var isGamingMode: Boolean = false
     private var lastShowRow2: Boolean = true
 
@@ -243,10 +268,27 @@ class ToolbarSuggestionView(
         textPaint.typeface = Typeface.create(tf, Typeface.BOLD)
         suggestionTextPaint.typeface = tf
         numberTextPaint.typeface = Typeface.create(tf, Typeface.BOLD)
+        row2Popup.applyTheme(newTheme, customTypeface)
         bgGradientShader = null
         lastGradientKey = ""
         waveBaseShader = null
         lastWaveShaderKey = ""
+        invalidate()
+    }
+
+    /** Typing-level prefs: key preview popups (row 2) + voice banner styling. */
+    fun updateTypingPrefs(
+        previewEnabled: Boolean,
+        previewScale: Float,
+        voiceColor: Int,
+        voiceGradient: Boolean,
+        voiceTextScale: Float
+    ) {
+        previewPopupEnabled = previewEnabled
+        row2Popup.setScale(previewScale)
+        voiceBarColor = voiceColor
+        voiceBarGradient = voiceGradient
+        voiceBarTextScale = voiceTextScale.coerceIn(0.8f, 1.6f)
         invalidate()
     }
 
@@ -380,9 +422,11 @@ class ToolbarSuggestionView(
     }
 
     private fun shouldShowEmojiRow(): Boolean {
+        // Second bar hides while the number pad is open.
         return toolbarPrefs.showEmojiStrip &&
             !isPasswordField &&
             !isGamingMode &&
+            !isNumberPadActive &&
             activePanel == PanelMode.NONE
     }
 
@@ -404,6 +448,7 @@ class ToolbarSuggestionView(
         waveAnimator?.cancel()
         stripSwitchAnimator?.cancel()
         row2PageAnimator?.cancel()
+        row2Popup.dismiss()
         recentReorderRunnable?.let { mainHandler.removeCallbacks(it) }
         super.onDetachedFromWindow()
     }
@@ -568,23 +613,96 @@ class ToolbarSuggestionView(
         canvas.restore()
     }
 
+    private fun darkenColor(color: Int): Int {
+        val r = (((color ushr 16) and 0xFF) * 0.45f).toInt()
+        val g = (((color ushr 8) and 0xFF) * 0.45f).toInt()
+        val b = ((color and 0xFF) * 0.45f).toInt()
+        return (color and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun lightenColor(color: Int): Int {
+        val r = (color ushr 16) and 0xFF
+        val g = (color ushr 8) and 0xFF
+        val b = color and 0xFF
+        val nr = r + ((255 - r) * 0.55f).toInt()
+        val ng = g + ((255 - g) * 0.55f).toInt()
+        val nb = b + ((255 - b) * 0.55f).toInt()
+        return (color and 0xFF000000.toInt()) or (nr shl 16) or (ng shl 8) or nb
+    }
+
     private fun drawRow1(canvas: Canvas) {
         val tBaseline = -(textPaint.ascent() + textPaint.descent()) / 2f
 
         if (isVoiceListening && !voiceBannerRect.isEmpty) {
-            canvas.drawRoundRect(voiceBannerRect, 14f * density, 14f * density, primaryPillBgPaint)
-            canvas.drawRoundRect(voiceBannerRect, 14f * density, 14f * density, outlinePaint)
-            val labelText = if (voiceLanguageLabel.isNotBlank()) {
-                "🎙 Listening ($voiceLanguageLabel)... Tap to Stop"
-            } else {
-                "🎙 Listening... Tap to Stop"
-            }
-            canvas.drawText(
-                labelText,
-                voiceBannerRect.centerX(),
-                voiceBannerRect.centerY() + tBaseline,
-                textPaint
+            val gap = 6f * density
+            voicePillRect.set(
+                voiceBannerRect.left,
+                voiceBannerRect.top,
+                (voiceStopRect.left - gap).coerceAtLeast(voiceBannerRect.left + 1f),
+                voiceBannerRect.bottom
             )
+            val pillRadius = voicePillRect.height() / 2f
+            if (voiceBarGradient) {
+                voicePillPaint.shader = LinearGradient(
+                    voicePillRect.left,
+                    voicePillRect.top,
+                    voicePillRect.right,
+                    voicePillRect.bottom,
+                    voiceBarColor,
+                    darkenColor(voiceBarColor),
+                    Shader.TileMode.CLAMP
+                )
+            } else {
+                voicePillPaint.shader = null
+                voicePillPaint.color = voiceBarColor
+            }
+            canvas.drawRoundRect(voicePillRect, pillRadius, pillRadius, voicePillPaint)
+
+            // Pill content: 🎤 + "Listening..." + language chip, centered.
+            val textScale = voiceBarTextScale
+            voiceLabelTextPaint.textSize = 13.5f * density * textScale
+            voiceChipTextPaint.textSize = 10.5f * density * textScale
+            val micGlyph = "🎤"
+            val listeningText = "Listening..."
+            val micW = voiceLabelTextPaint.measureText(micGlyph)
+            val textW = voiceLabelTextPaint.measureText(listeningText)
+            val chipLabel = if (voiceLanguageLabel.isBlank()) "" else voiceLanguageLabel.uppercase()
+            val chipPad = 10f * density
+            val chipTextW = if (chipLabel.isNotEmpty()) voiceChipTextPaint.measureText(chipLabel) else 0f
+            val chipW = if (chipLabel.isNotEmpty()) chipTextW + chipPad * 2f else 0f
+            val itemGap = 7f * density
+            val totalW = micW + itemGap + textW + (if (chipW > 0f) itemGap + chipW else 0f)
+            var cx = voicePillRect.centerX() - totalW / 2f
+            val midY = voicePillRect.centerY()
+            val tBase = -(voiceLabelTextPaint.ascent() + voiceLabelTextPaint.descent()) / 2f
+            canvas.drawText(micGlyph, cx, midY + tBase, voiceLabelTextPaint)
+            cx += micW + itemGap
+            canvas.drawText(listeningText, cx, midY + tBase, voiceLabelTextPaint)
+            cx += textW
+            if (chipW > 0f) {
+                cx += itemGap
+                val chipH = (20f * density * textScale).coerceAtMost(voicePillRect.height() - 4f * density)
+                val chipRect = RectF(cx, midY - chipH / 2f, cx + chipW, midY + chipH / 2f)
+                voiceChipPaint.color = lightenColor(voiceBarColor)
+                canvas.drawRoundRect(chipRect, chipH / 2f, chipH / 2f, voiceChipPaint)
+                val chipBase = -(voiceChipTextPaint.ascent() + voiceChipTextPaint.descent()) / 2f
+                canvas.drawText(chipLabel, chipRect.left + chipPad, midY + chipBase, voiceChipTextPaint)
+            }
+
+            // Stop button: red circle with a white square glyph.
+            if (!voiceStopRect.isEmpty) {
+                voiceStopPaint.color = 0xFFEF4444.toInt()
+                canvas.drawOval(voiceStopRect, voiceStopPaint)
+                val sq = voiceStopRect.width() * 0.30f
+                val sqRect = RectF(
+                    voiceStopRect.centerX() - sq / 2f,
+                    voiceStopRect.centerY() - sq / 2f,
+                    voiceStopRect.centerX() + sq / 2f,
+                    voiceStopRect.centerY() + sq / 2f
+                )
+                voiceSquarePaint.color = 0xFFFFFFFF.toInt()
+                canvas.drawRoundRect(sqRect, sq * 0.22f, sq * 0.22f, voiceSquarePaint)
+            }
             return
         }
 
@@ -946,6 +1064,9 @@ class ToolbarSuggestionView(
                 activeTouchRow = if (y <= row1HeightPx) 1 else 2
                 if (activeTouchRow == 2) {
                     row2PageAnimator?.cancel()
+                    if (previewPopupEnabled && shouldShowEmojiRow()) {
+                        showRow2Preview(x, y)
+                    }
                 }
                 return true
             }
@@ -954,6 +1075,7 @@ class ToolbarSuggestionView(
                 val dxTotal = x - touchDownX
                 if (!isDragging && abs(dxTotal) > touchSlop) {
                     isDragging = true
+                    row2Popup.dismiss()
                 }
                 if (isDragging) {
                     val delta = lastDragX - x
@@ -971,6 +1093,7 @@ class ToolbarSuggestionView(
             }
 
             MotionEvent.ACTION_UP -> {
+                row2Popup.dismiss()
                 if (isDragging) {
                     isDragging = false
                     if (activeTouchRow == 2 && shouldShowEmojiRow()) {
@@ -990,6 +1113,7 @@ class ToolbarSuggestionView(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                row2Popup.dismiss()
                 if (isDragging && activeTouchRow == 2) {
                     snapRow2ToPage(row2Page)
                 }
@@ -998,6 +1122,24 @@ class ToolbarSuggestionView(
             }
         }
         return false
+    }
+
+    private fun showRow2Preview(x: Float, y: Float) {
+        if (row2Page == 0) {
+            for ((rect, emoji) in row2EmojiItems) {
+                if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                    row2Popup.showSimplePreview(this, rect, emoji)
+                    return
+                }
+            }
+        } else {
+            for ((rect, digit) in row2NumberItems) {
+                if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                    row2Popup.showSimplePreview(this, rect, digit)
+                    return
+                }
+            }
+        }
     }
 
     private fun handleTap(x: Float, y: Float) {
@@ -1109,6 +1251,7 @@ class ToolbarSuggestionView(
         dismissRect.setEmpty()
         row2PageToggleRect.setEmpty()
         voiceBannerRect.setEmpty()
+        voiceStopRect.setEmpty()
         row1ScrollItems.clear()
         suggestionItems.clear()
         row2EmojiItems.clear()
@@ -1121,8 +1264,11 @@ class ToolbarSuggestionView(
 
         if (isVoiceListening) {
             voiceBannerRect.set(padX, top1, width - padX, bot1)
+            val stopSize = (bot1 - top1).coerceAtLeast(1f)
+            voiceStopRect.set(width - padX - stopSize, top1, width - padX, bot1)
             row1MaxScroll = 0f
         } else {
+            voiceStopRect.setEmpty()
             val sideBtnSize = (40f * density * itemScale).coerceIn(32f * density, 56f * density)
             hubRect.set(padX, top1, padX + sideBtnSize, bot1)
 

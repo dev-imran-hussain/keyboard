@@ -1551,6 +1551,77 @@ fun AppearanceScreen(
                                 settingsRepository.update { it.copy(toolbar = it.toolbar.copy(showEmojiStrip = enabled)) }
                             }
                         )
+                        Text(
+                            text = "Voice Input Bar",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val voicePresets = listOf(
+                                "Teal" to 0xFF1B4D45.toInt(),
+                                "Green" to 0xFF166534.toInt(),
+                                "Blue" to 0xFF1E40AF.toInt(),
+                                "Indigo" to 0xFF3730A3.toInt(),
+                                "Purple" to 0xFF6B21A8.toInt(),
+                                "Rose" to 0xFF9F1239.toInt(),
+                                "Orange" to 0xFF9A3412.toInt(),
+                                "Graphite" to 0xFF27272A.toInt(),
+                                "Black" to 0xFF101012.toInt(),
+                                "Crimson" to 0xFF7F1D1D.toInt()
+                            )
+                            voicePresets.forEach { (name, argb) ->
+                                FilterChip(
+                                    selected = settings.typing.voiceBarColor == argb,
+                                    onClick = {
+                                        settingsRepository.update {
+                                            it.copy(typing = it.typing.copy(voiceBarColor = argb))
+                                        }
+                                    },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .background(
+                                                    color = androidx.compose.ui.graphics.Color(argb),
+                                                    shape = RoundedCornerShape(50)
+                                                )
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = MaterialTheme.colorScheme.outline,
+                                                    shape = RoundedCornerShape(50)
+                                                )
+                                        )
+                                    },
+                                    label = { Text(name) },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
+                        ExpressiveSwitchRow(
+                            title = "Voice Bar Gradient",
+                            subtitle = "Blend the voice color into a darker gradient",
+                            checked = settings.typing.voiceBarGradient,
+                            onCheckedChange = { enabled ->
+                                settingsRepository.update {
+                                    it.copy(typing = it.typing.copy(voiceBarGradient = enabled))
+                                }
+                            }
+                        )
+                        ExpressiveSliderRow(
+                            title = "Voice Bar Text Size",
+                            subtitle = "Scale the Listening text and language chip",
+                            valueLabel = "${(settings.typing.voiceBarTextScale * 100).roundToInt()}%",
+                            value = settings.typing.voiceBarTextScale,
+                            range = 0.80f..1.60f,
+                            onValueChange = { scale ->
+                                settingsRepository.update {
+                                    it.copy(typing = it.typing.copy(voiceBarTextScale = scale))
+                                }
+                            }
+                        )
                     }
                 }
             }

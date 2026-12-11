@@ -144,6 +144,9 @@ class DataStoreSettingsRepository(
                     prefs[KEY_BOTTOM_PADDING_DP] = updated.typing.keyboardBottomPaddingDp
                     prefs[KEY_FEATURE_HUB_HEIGHT_SCALE] = updated.typing.featureHubHeightScale
                     prefs[KEY_FEATURE_HUB_BOTTOM_PADDING_DP] = updated.typing.featureHubBottomPaddingDp
+                    prefs[KEY_VOICE_BAR_COLOR] = updated.typing.voiceBarColor
+                    prefs[KEY_VOICE_BAR_GRADIENT] = updated.typing.voiceBarGradient
+                    prefs[KEY_VOICE_BAR_TEXT_SCALE] = updated.typing.voiceBarTextScale
                     prefs[KEY_HAPTIC_ENABLED] = updated.typing.hapticEnabled
                     prefs[KEY_HAPTIC_INTENSITY] = updated.typing.hapticIntensity
                     prefs[KEY_SOUND_ENABLED] = updated.typing.soundEnabled
@@ -258,6 +261,9 @@ class DataStoreSettingsRepository(
             keyboardBottomPaddingDp = (this[KEY_BOTTOM_PADDING_DP] ?: 5.0f).coerceIn(0f, 48f),
             featureHubHeightScale = (this[KEY_FEATURE_HUB_HEIGHT_SCALE] ?: 1.00f).coerceIn(0.50f, 1.45f),
             featureHubBottomPaddingDp = (this[KEY_FEATURE_HUB_BOTTOM_PADDING_DP] ?: 5.0f).coerceIn(0f, 48f),
+            voiceBarColor = this[KEY_VOICE_BAR_COLOR] ?: 0xFF1B4D45.toInt(),
+            voiceBarGradient = this[KEY_VOICE_BAR_GRADIENT] ?: false,
+            voiceBarTextScale = (this[KEY_VOICE_BAR_TEXT_SCALE] ?: 1.0f).coerceIn(0.8f, 1.6f),
             hapticEnabled = this[KEY_HAPTIC_ENABLED] ?: true,
             hapticIntensity = (this[KEY_HAPTIC_INTENSITY] ?: 0.6f).coerceIn(0.05f, 1.0f),
             soundEnabled = this[KEY_SOUND_ENABLED] ?: false,
@@ -399,6 +405,9 @@ class DataStoreSettingsRepository(
         val KEY_BOTTOM_PADDING_DP = floatPreferencesKey("keyboard_bottom_padding_dp")
         val KEY_FEATURE_HUB_HEIGHT_SCALE = floatPreferencesKey("feature_hub_height_scale")
         val KEY_FEATURE_HUB_BOTTOM_PADDING_DP = floatPreferencesKey("feature_hub_bottom_padding_dp")
+        val KEY_VOICE_BAR_COLOR = intPreferencesKey("voice_bar_color")
+        val KEY_VOICE_BAR_GRADIENT = booleanPreferencesKey("voice_bar_gradient")
+        val KEY_VOICE_BAR_TEXT_SCALE = floatPreferencesKey("voice_bar_text_scale")
         val KEY_HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
         val KEY_HAPTIC_INTENSITY = floatPreferencesKey("haptic_intensity")
         val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -481,6 +490,7 @@ private fun sanitize(raw: BasicKeyboardSettings): BasicKeyboardSettings {
             keyboardBottomPaddingDp = raw.typing.keyboardBottomPaddingDp.coerceIn(0f, 48f),
             featureHubHeightScale = raw.typing.featureHubHeightScale.coerceIn(0.50f, 1.45f),
             featureHubBottomPaddingDp = raw.typing.featureHubBottomPaddingDp.coerceIn(0f, 48f),
+            voiceBarTextScale = raw.typing.voiceBarTextScale.coerceIn(0.8f, 1.6f),
             hapticIntensity = raw.typing.hapticIntensity.coerceIn(0.05f, 1.0f),
             soundVolume = raw.typing.soundVolume.coerceIn(0.0f, 1.0f),
             longPressDelayMs = raw.typing.longPressDelayMs.coerceIn(200L, 700L),

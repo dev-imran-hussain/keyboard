@@ -640,6 +640,10 @@ data class TypingPreferences(
     val longPressDelayMs: Long = 350L,
     val backspaceRepeatIntervalMs: Long = 55L,
     val showKeyPreviewPopup: Boolean = true,
+    // Voice "Listening..." banner styling (color, gradient & text size) — Appearance settings.
+    val voiceBarColor: Int = 0xFF1B4D45.toInt(),
+    val voiceBarGradient: Boolean = false,
+    val voiceBarTextScale: Float = 1.0f,
     val swipeTypingEnabled: Boolean = true,
     // Swipe-right-to-0-9 pad is a permanent feature (no settings toggle anymore).
     val swipeRightForNumbers: Boolean = true
