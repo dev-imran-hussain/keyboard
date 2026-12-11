@@ -1,139 +1,186 @@
-# High-Level Design (HLD) — Mykeyboard
+# Mykeyboard — High-Level Design (HLD)
 
-## 1. System Context & Deployment Architecture
-
-Mykeyboard runs as a single Android APK containing two primary runtime entry points sharing app-private data and repository singletons via a lightweight manual dependency container (`AppContainer`):
-
-1. **IME Service (`KeyboardService : InputMethodService`)** — Bound by the Android System (`InputMethodManagerService`) whenever the user focuses a text field across any Android application. Hosts the pure `View`/`Canvas` keyboard surface.
-2. **Companion Settings & Management App (`SettingsActivity : ComponentActivity`)** — Standard launcher activity built with Jetpack Compose for configuration, Theme Gallery, Clipboard Management, Snippets, AI/Model Management, and Privacy controls.
-3. **Optional Background Tasks (`WorkManager`)** — Used exclusively for user-triggered, resumable HTTPS downloads & SHA-256 verification of optional offline AI models (never for typed text or telemetry).
-4. **Helper Permission Activity (`PermissionProxyActivity`)** — Minimal transparent activity used strictly when the user taps Voice Typing inside the IME and `RECORD_AUDIO` permission has not yet been granted (since `Service` cannot directly invoke `requestPermissions`).
+> **System:** Mykeyboard Android IME + companion app (`com.mykeyboard.app`, `1.0.0-rc1`, `versionCode 10`)
+> **Stack:** Kotlin 2.0.21, AGP 8.7.3, `minSdk 26` / `targetSdk 35`, Java 17, Gradle 8.10.2
+> **Source of truth:** Gradle module graph (`settings.gradle.kts`, `*/build.gradle.kts`), `MykeyboardApplication.kt` composition root, `KeyboardService.kt`, repository/DAO sources. All pre-existing `*.md` files were ignored.
 
 ---
 
-## 2. Six-Layer Logical Architecture
+## 1. Architecture at a Glance
 
-```text
-+-----------------------------------------------------------------------+
-|                       LAYER 1: PRESENTATION                           |
-|  IME Surface (:ime: Custom View + Canvas) | Settings App (:ui: Compose)|
-|  KeyboardView, KeyRenderer, Toolbar/Panels| Theme Gallery, Models, etc |
-+------------------------------------+----------------------------------+
-                                     |
-          +--------------------------+--------------------------+
-          v                                                     v
-+-----------------------------------+   +-------------------------------+
-|   LAYER 2: CORE KEYBOARD ENGINE   |   |    LAYER 6: PRIVACY LAYER     |
-| (:core + :ime)                    |   | (:privacy)                    |
-| KeyboardController, InputController|  | PrivacyController,            |
-| TextEditor, CursorController,     |   | IncognitoManager,             |
-| KeyboardState, LayoutManager      |   | SensitiveFieldDetector,       |
-+-----------------+-----------------+   | DataRetentionManager          |
-                  |                     +---------------+---------------+
-                  v                                     |
-+-----------------------------------+                   |
-|     LAYER 3: LANGUAGE ENGINE      |<------------------+ (enforces incognito/
-| (:language)                       |                      sensitive guards)
-| EnglishEngine, HindiEngine,       |
-| HinglishEngine, UnicodeComposer,  |
-| TransliterationEngine, LangDetect |
-+-----------------+-----------------+
-                  |
-                  v
-+-----------------------------------+
-|   LAYER 4: INTELLIGENCE ENGINE    |
-| (:intelligence)                   |
-| PredictionEngine, SpellChecker,   |
-| GrammarEngine, SentenceCorrection,|
-| Summarization, Translation, Voice,|
-| ModelManager (LiteRT + ML Kit)    |
-+-----------------+-----------------+
-                  |
-                  v
-+-----------------------------------+
-|       LAYER 5: DATA LAYER         |
-| (:data)                           |
-| Room DB (Clipboard, Snippets,     |
-|   Themes, Profiles, ModelMeta)    |
-| Jetpack DataStore (Settings)      |
-| Private Storage (Images/GIFs/AI)  |
-+-----------------------------------+
+Mykeyboard is a **single-APK, multi-module Android app** with two runtime surfaces sharing one process and one composition root:
+
+1. **IME surface** — `KeyboardService` (`InputMethodService`) + custom Canvas views. Must be deterministic and allocation-light.
+2. **Companion surface** — `SettingsActivity` + Jetpack Compose (Material 3 Expressive). Must be rich and adaptive.
+
+Both surfaces share the same lazily-wired singletons from `MykeyboardApplication`, which implements `ImeDependenciesProvider` and `SettingsDependenciesProvider` so that `:ime` and `:ui` never depend on `:app` (dependency inversion; no reflection/DI framework).
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  :app  MykeyboardApplication (composition root, lazy singletons) │
+│  StrictMode (debug only) · Direct-Boot hydration · retention    │
+└──────┬──────────────┬──────────────┬──────────────┬─────────────┘
+       │              │              │              │
+       ▼              ▼              ▼              ▼
+┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐
+│ :ime       │ │ :ui        │ │ :data      │ │ :intelligence│
+│ Keyboard   │ │ Settings   │ │ Room +     │ │ Prediction │
+│ Service +  │ │ Activity + │ │ DataStore +│ │ Spell/Gram │
+│ Canvas     │ │ Compose    │ │ Repos      │ │ LiteRT/MLKit│
+└─────┬──────┘ └─────┬──────┘ └─────┬──────┘ └─────┬──────┘
+      │              │              │              │
+      └──────┬───────┴──────┬───────┴──────────────┘
+             ▼              ▼
+      ┌────────────┐ ┌────────────┐
+      │ :language  │ │ :privacy   │
+      │ EN/HI/HING │ │ Sensitive  │
+      │ Translit.  │ │ Detector + │
+      │ Handwriting│ │ Controller │
+      └────────────┘ └────────────┘
+             ▲              ▲
+             └──────┬───────┘
+                    ▼
+             ┌────────────┐
+             │ :core      │  (pure JVM, no Android deps)
+             │ Models ·   │
+             │ StateMachine│
+             │ InputContr.│
+             └────────────┘
 ```
 
 ---
 
-## 3. Gradle Module Dependency Graph (Strict Acyclic DAG)
+## 2. Module Map (8 Gradle modules)
 
-```text
-                    :app
-                 /        \
-               v            v
-             :ime          :ui
-            / |  \       /  |  \
-           v  |   v     v   |   v
-   :language  | :intelligence  |
-        \     |   /     ^      |
-         \    v  v      |      |
-          \  :privacy   |     /
-           \    |       |    /
-            v   v       v   v
-             :data
-               |
-               v
-             :core
+| Module | Type | Namespace | Depends on | Responsibility |
+|---|---|---|---|---|
+| `:app` | `com.android.application` | `com.mykeyboard.app` | all 7 | Manifest, `MykeyboardApplication`, launcher icon, backup/network configs, R8/signing/ABI splits |
+| `:core` | `kotlin-jvm` (pure JVM) | `com.mykeyboard.core.*` | coroutines only | Domain models (`KeyboardModels.kt`, 724 lines), `KeyboardStateMachine`, `InputController`/`CursorController`, `DispatcherProvider`, `UnicodeFontStyler` |
+| `:ime` | `com.android.library` | `com.mykeyboard.ime` | `:core`, `:language`, `:intelligence`, `:data`, `:privacy` | `KeyboardService`, `KeyboardView`/`KeyRenderer`/`KeyboardLayoutManager`, `TouchHandler`, popups, `ToolbarSuggestionView`, `ProductivityPanelHost`, `ClipboardMonitor`, `FeedbackController` |
+| `:language` | `kotlin-jvm` (pure JVM) | `com.mykeyboard.language` | `:core` | `LanguageEngine` + 3 engines, `OfflineTransliterationEngine`, `DevanagariUnicodeComposer`, `HandwritingRecognizer`, `HinglishLexicon`, `LanguageDetector` |
+| `:intelligence` | `com.android.library` | `com.mykeyboard.intelligence` | `:core`, `:data`, WorkManager, LiteRT, ML Kit | `LocalPredictionEngine`, `SymSpellChecker`, `OfflineGrammarAndSentenceEngine`, `LiteRtSummarizationEngine`, `MlKitTranslationEngine`, `AndroidVoiceRecognitionEngine`, `LiteRtModelManager`, `ModelDownloadWorker` |
+| `:data` | `com.android.library` (+KSP/Room) | `com.mykeyboard.data` | `:core`, Room, DataStore, coroutines | Room DB v3 (9 entities), DataStore settings, 7 repositories + `ThemeAssetStorage`, emoji catalogs, `DataRetentionManager` |
+| `:privacy` | `com.android.library` | `com.mykeyboard.privacy` | `:core` | `SensitiveFieldDetector`, `PrivacyController` / `InputPrivacyPolicy` |
+| `:ui` | `com.android.library` (+Compose) | `com.mykeyboard.ui` | `:core`, `:data`, `:language`, `:intelligence`, `:privacy` | `SettingsActivity`, `HomeScreen`, `AppearanceScreen`, `ProductivityManagersScreen`, `IntelligenceSettingsScreen`, `SettingsHubScreen`, design system |
+
+**Dependency rules (enforced by Gradle):**
+
+- `:core` and `:language` are **pure JVM** (`kotlin-jvm`, no Android plugin) so they unit-test on the JVM without Robolectric. `:core` exposes `api(coroutines-core)`; `:language` exposes `api(:core)`.
+- `:ime` is the only module that depends on **all** others — it is the integration point. `:ui` depends on everything except `:ime` (settings never needs the IME service class).
+- `:intelligence` depends on `:data` (model metadata) but **not** on `:ime`/`:ui` — intelligence is usable headlessly.
+- `:data` uses KSP (`room.schemaLocation = $projectDir/schemas`) and exposes `src/main/assets` to tests so `unicode_emoji_db.json` loads identically on JVM and device.
+- No circular dependencies exist; the DAG is `core → {language, privacy, data} → {intelligence, ime, ui} → app`.
+
+---
+
+## 3. Dual-Path Execution (the central design decision)
+
+`KeyboardService` explicitly separates two execution paths:
+
+### 3.1 Fast Path (synchronous, main thread, never blocks)
+
+- Touch → `TouchHandler` → `KeyboardService.onKeyCommit` → `AndroidInputController` → `InputConnection` → `KeyboardView.invalidate()` → `KeyRenderer.draw()`.
+- State transitions via `KeyboardStateMachine` (`MutableStateFlow<KeyboardState>` + `AtomicLong` composing revision).
+- Settings/themes are read from **cached `StateFlow`s** (`DataStoreSettingsRepository`, Room repositories) — the Fast Path never performs disk I/O. Hydration happens off-path in `ensureHydrated()` coroutines.
+- Language character processing (`LanguageEngine.processCharacter`) is synchronous and allocation-light by contract.
+
+### 3.2 Intelligence Path (asynchronous, cancellable, off main thread)
+
+- Suggestions: `requestSuggestionsAsync()` launches a `Job` on `Dispatchers.Default`/`IO`, checks `ensureActive()` / revision, and posts results back. New keystrokes cancel the previous job (`suggestionJob`, `glideJob`, `aiAssistantJob`, `voiceJob`).
+- Heavy work (LiteRT inference, ML Kit translation, voice recognition, emoji catalog load, bitmap decode, typeface load) runs on `Dispatchers.Default`/`IO` with `SupervisorJob` scopes.
+- **Privacy gate:** every Intelligence Path entry checks `InputPrivacyPolicy` (`allowSuggestions`, `allowLearningAndHistory`, `allowHeavyAi`) before doing work. Password/incognito fields short-circuit to empty results.
+
+---
+
+## 4. Composition Root & Wiring
+
+`MykeyboardApplication` (175 lines) is the **only** place that knows about concrete Room/DataStore/LiteRT/ML Kit classes:
+
+- All singletons are `by lazy` — no annotation processing or reflection during IME cold start.
+- `provideImeDependencies()` builds `ImeDependencies` (20 fields: dispatchers, 8 repositories, 7 intelligence engines, privacy controller, `onUserUnlocked` callback, language-engine map).
+- `provideSettingsDependencies()` builds `SettingsDependencies` (13 fields) for the Compose app.
+- `onUserUnlocked` callback: hydrates settings/themes/profiles/productivity/models, then enforces retention **once** (`AtomicBoolean retentionEnforcedOnce`) on an IO scope.
+- `ImeDependencies.fallback()` / `SettingsActivity.fallbackDependencies()` provide `InMemory*` fakes so the IME/settings can run in previews/tests without Room.
+- Debug-only `StrictMode`: thread policy (`detectNetwork`, `detectCustomSlowCalls`) + VM policy (`detectActivityLeaks`, `detectLeakedClosableObjects`, `detectLeakedSqlLiteObjects`), all `penaltyLog`.
+
+---
+
+## 5. Data Flow & State Ownership
+
+```
+Editor (WhatsApp/Chrome/Notes/…)
+   │  EditorInfo / InputConnection
+   ▼
+KeyboardService ──► SensitiveFieldDetector ──► PrivacyController ──► InputPrivacyPolicy
+   │                                                                      │
+   ├─► KeyboardStateMachine (StateFlow<KeyboardState>) ◄── Settings (DataStore StateFlow)
+   ├─► LanguageEngine (per LanguageId) ──► InputController ──► Editor
+   ├─► TouchHandler ──► KeyboardView/KeyRenderer (Canvas, zero-alloc draw)
+   ├─► Intelligence Path (Prediction/Spell/Grammar/Translate/Voice) ──► ToolbarSuggestionView
+   ├─► ClipboardMonitor ──► ClipboardRepository (Room) ──► ProductivityPanelHost
+   └─► ProductivityPanelHost (emoji/snippets/GIF/AI/modes/handwriting panels)
 ```
 
-### Module Responsibilities & Dependency Rules
-- **`:core`**: Zero Android UI dependencies. Contains immutable models (`KeySpec`, `KeyboardMode`, `ShiftState`, `SuggestionChip`, `ThemeConfig`, `AppSettings`, `LanguageId`), `DispatcherProvider`, and core interfaces (`InputController`, `TextEditor`, `CursorController`).
-- **`:data`**: Depends only on `:core`. Owns Room `AppDatabase`, entities, DAOs, migrations, `SettingsDataStore`, private file managers (`ThemeAssetStorage`, `GifAssetStorage`, `ModelFileStorage`), and all Repository implementations.
-- **`:privacy`**: Depends on `:core`, `:data`. Owns `SensitiveFieldDetector`, `IncognitoManager`, `PrivacyController`, `DataRetentionManager`, and `PermissionManager`.
-- **`:language`**: Depends on `:core`. Owns `LanguageEngine`, `EnglishEngine`, `HindiEngine`, `HinglishEngine`, `UnicodeComposer`, `TransliterationEngine`, `LanguagePackRegistry`, and compact bundled lexicon assets.
-- **`:intelligence`**: Depends on `:core`, `:data`. Owns `PredictionEngine`, `SpellChecker`, `GrammarEngine`, `SentenceCorrectionEngine`, `SummarizationEngine`, `TranslationEngine`, `VoiceRecognitionEngine`, `ModelManager`, LiteRT runtime wrapper, and ML Kit adapters.
-- **`:ime`**: Depends on `:core`, `:language`, `:intelligence`, `:data`, `:privacy`. Owns `KeyboardService`, `KeyboardView`, `KeyRenderer`, `TouchHandler`, `KeyboardLayoutManager`, toolbar, emoji/kaomoji/symbol/clipboard/GIF/AI overlay views. **Never depends on `:ui`.**
-- **`:ui`**: Depends on `:core`, `:data`, `:language`, `:intelligence`, `:privacy`. Owns all Jetpack Compose screens and ViewModels. **Never depends on `:ime`.**
-- **`:app`**: Composition root (`MykeyboardApplication` + `AppContainer`), `AndroidManifest.xml`, `method.xml`, `FileProvider` XML, backup exclusion XMLs, and `Benchmark` hooks.
-- **`:benchmark`**: Separate Android test/benchmark module targeting `:app`.
+- **Single source of truth per concern:** settings → `DataStoreSettingsRepository.settings: StateFlow<BasicKeyboardSettings>`; themes → `ThemeRepository.themes`; clipboard → `ClipboardRepository.changesSignal`; keyboard UI state → `KeyboardStateMachine.state`.
+- **Direct Boot:** service is `directBootAware`; repositories start with in-memory defaults and call `ensureHydrated()` only when `UserManager.isUserUnlocked`. Locked device forces incognito (`KeyboardService` settings collector).
+- **Retention:** `DataRetentionManager.enforceRetentionPolicies()` runs once after unlock (IO dispatcher), never on the Fast Path.
 
 ---
 
-## 4. Dual-Path Execution Model (Fast Path vs. Intelligence Path)
+## 6. Persistence Architecture
 
-To guarantee that AI or database latency never stalls typing:
+| Store | Technology | Contents | Access pattern |
+|---|---|---|---|
+| Room `mykeyboard_v1.db` v3, WAL | `AppDatabase` (9 entities, 9 DAOs) | Themes, profiles, clipboard, snippets, shortcuts, contacts, GIFs, emoji usage, model metadata | `Flow` for observation, `suspend` for writes, all on IO dispatcher |
+| DataStore `mykeyboard_settings` | `DataStoreSettingsRepository` | ~60 preference keys (typing, toolbar, appearance, clipboard, AI, advanced, incognito) | Cached `StateFlow` + validated `update {}` (CAS loop + `sanitize()`) |
+| App-private files | `ThemeAssetStorage`, `files/gifs/`, `files/models/` | Theme backgrounds/fonts, GIFs, LiteRT models | Canonical-path containment check; downscale/validate off main thread |
+| Bundled assets | `unicode_emoji_db.json` (482 KB, Unicode 16.0, 1,906 emojis) | Emoji catalog | Streaming parse on IO/Default, in-memory inverted index |
 
-### Fast Path (Synchronous / Main-Thread Immediate, < 16 ms budget)
-1. `TouchHandler` classifies `ACTION_DOWN` / `ACTION_POINTER_DOWN` / `ACTION_UP`.
-2. `KeyRenderer` updates pressed key state and invalidates only the affected key rect (`invalidate(dirtyRect)`).
-3. `FeedbackController` triggers pre-loaded `SoundPool` audio and pre-configured `VibrationEffect`.
-4. `InputController` immediately commits character / performs safe backspace / moves cursor on `InputConnection`.
-5. `KeyboardController` updates `KeyboardState` (Shift auto-reset, active composing buffer snapshot) and posts a **non-blocking, conflated/cancellable** token to the Intelligence Path.
-
-### Intelligence Path (Asynchronous Coroutine Pipeline, Cancellable)
-1. Runs on `DispatcherProvider.default` (CPU-bound inference) or `DispatcherProvider.io` (asset/DB reads) inside a `SupervisorJob` scoped to the active input session.
-2. Each new keystroke cancels the previous pending prediction/transliteration job (`collectLatest` / `Job.cancel()`).
-3. `PrivacyController` gates every request: if `isSensitiveField` or `isIncognito`, AI learning, history recording, and optional heavy models are bypassed; only static dictionary/layout operations (or zero suggestions in password fields) execute.
-4. Results (`List<SuggestionChip>`) are pushed via `StateFlow` to the suggestion strip. If a newer keystroke has already changed the composing revision ID, stale results are discarded before rendering.
-5. Heavy LiteRT models (Grammar rewrite, Summarization) are **never** invoked per-keystroke; they load lazily only upon explicit user button tap in the AI Assistant panel and unload automatically after idle timeout or `onFinishInputView()`.
+Migrations are explicit (`MIGRATION_1_2`, `MIGRATION_2_3`); schemas are exported to `data/schemas/` (identity hashes `f9af…`, `9130…`, `9555…`). No destructive migration, no `fallbackToDestructiveMigration`.
 
 ---
 
-## 5. Direct Boot & Process Lifecycle Strategy
+## 7. Rendering Architecture
 
-- **Direct Boot Safety:** On encrypted Android devices before first unlock (`!UserManager.isUserUnlocked`), Credential-Encrypted (CE) storage (Room DB, standard DataStore) throws `IllegalStateException`. `KeyboardService` checks `userUnlocked` at `onCreateInputView()`:
-  - If locked: operates in **Safe Basic Typing Mode** (in-memory default QWERTY, default theme, no DB/DataStore reads, no clipboard, no AI).
-  - Once `ACTION_USER_UNLOCKED` broadcast is received: hydrates DataStore settings, active profile, and language engines asynchronously.
-- **Visibility Lifecycle:**
-  - `onStartInputView`: Reads `EditorInfo`, runs `SensitiveFieldDetector`, updates Enter action & layout mode, resumes clipboard listener (if allowed & unlocked), restores active theme.
-  - `onFinishInputView`: Cancels all pending Intelligence jobs, stops any active voice recording, pauses RGB animation ticks, schedules idle unload timer for large AI models.
-  - `onTrimMemory(level)`: Immediately unloads cached optional AI models and trims non-essential bitmap caches on `TRIM_MEMORY_RUNNING_LOW` / `TRIM_MEMORY_UI_HIDDEN`.
+- **IME:** `KeyboardView` (custom `View`) + `KeyRenderer` (static cache, pre-allocated `Paint`s, vector-drawn icons, ≥4.5:1 onAccent computation) + `PanelDrawables` (M3 tonal ramp from `KeyboardThemeTokens`). `ToolbarSuggestionView` (1,528 lines) draws the dual-strip toolbar + suggestion chips on Canvas (Row 2 emoji page = recent/most-used, hidden on the number pad; teal voice Listening pill). `ProductivityPanelHost` (1,927 lines) hosts panels with a 48 dp bottom dock.
+- **Settings:** Jetpack Compose + Material 3 Expressive (`MykeyboardTheme`, `DesignComponents`, `AppIcons` — bundled vectors instead of `material-icons-extended` for ~25 MB DEX savings). Adaptive: `NavigationBar` ↔ `NavigationRail`, two-pane on wide windows.
+- **Theme pipeline:** `ThemeConfig` (persisted) → `toTokens()` (transparency → key alpha, floor 28/255) → `KeyboardThemeTokens` (runtime) → `PanelPalette.from(tokens)` (panels) + `KeyRenderer` (keys). Bitmap/typeface loads are cached by path/key and released on `onTrimMemory`.
 
 ---
 
-## 6. Key Architectural Decisions & Rationale
+## 8. Concurrency Architecture
 
-| Decision | Chosen Approach | Rejected Alternative | Rationale |
-| :--- | :--- | :--- | :--- |
-| Dependency Injection | Manual `AppContainer` with `lazy` factories | Hilt / Dagger | Zero annotation-processing build overhead, zero reflection/startup penalty in IME cold start, explicit lifecycle control. |
-| Primary Keyboard Surface | Single custom `View` + `Canvas` | ComposeView / Grid of `Button`s | Eliminates dozens of View measure/layout passes and Compose Recomposer startup latency inside `InputMethodService`. |
-| Word Prediction Baseline | Compact FST/Trie + SymSpell (< 5 MB) | Large Neural LM always in RAM | Keeps baseline RAM < 40 MB and prediction < 5 ms on low-end devices. |
-| Floating Keyboard Window | IME window full-width transparent + `TouchableInsets.REGION` | `SYSTEM_ALERT_WINDOW` overlay | Avoids dangerous overlay permission while conforming to Android IME windowing rules. |
-| Optional Model Downloads | User-triggered `WorkManager` + HTTPS + SHA-256 | Bundling 200+ MB models in APK | Keeps base APK lean (< 25 MB) and avoids mandatory internet permissions for offline-only users. |
+- `DispatcherProvider` (`mainImmediate`, `default`, `io`) abstracts dispatchers so `:core`/`:language` stay JVM-testable; `DefaultDispatcherProvider` (in `:data`) provides the real dispatchers.
+- Each repository owns a `CoroutineScope(SupervisorJob() + dispatchers.io)` for hydration/observation; `KeyboardService` owns a `serviceScope` (mainImmediate) plus per-task `Job`s (`suggestionJob`, `themeLoadJob`, `clipboardLoadJob`, `aiAssistantJob`, `voiceJob`, `glideJob`) that are cancelled on new input / `onFinishInputView` / `onDestroy`.
+- `LiteRtModelManager` serializes interpreter loads with a `Mutex`, tracks per-model `ModelRuntimeState`, and auto-unloads after 90 s idle.
+- `ModelDownloadWorker` (`CoroutineWorker`) handles resumable HTTPS downloads with SHA-256 verification; never runs during typing.
+
+---
+
+## 9. Security Architecture (summary; detail in `SECURITY_AND_PRIVACY.md`)
+
+- Permissions: `VIBRATE` (haptics), `RECORD_AUDIO` (runtime, voice only), `INTERNET` + `ACCESS_NETWORK_STATE` (explicit model/translation downloads only). No contacts/SMS/location/accessibility.
+- `allowBackup=false` + full exclusions; `usesCleartextTraffic=false` + system-only trust anchors; `FileProvider` scoped to `files/gifs/`; `allowCrossUidActivitySwitchFromBelow=false`.
+- Model integrity: SHA-256 required (64 hex chars) for HTTPS downloads; verified before registration/loading; path-traversal-safe asset resolution; font-header validation; R8 strips `Log.v/d/i`.
+
+---
+
+## 10. Build & Release Architecture
+
+- **Gradle:** Kotlin DSL, version catalog (`libs.versions.toml`), `FAIL_ON_PROJECT_REPOS`, parallel + caching enabled, R8 full mode + optimized resource shrinking.
+- **APK:** ABI splits (`arm64-v8a`, `armeabi-v7a`, `x86_64`; `isUniversalApk=false`), `resourceConfigurations` limited to `en`/`hi`, legacy JNI packaging, resource excludes (`META-INF/*`, `*.kotlin_metadata`, `*.proto`, …).
+- **Signing:** `keystore.properties` or `MYKEYBOARD_KEYSTORE_*` env vars; V1/V2/V3 enabled; release minified with `proguard-android-optimize.txt` + `proguard-rules.pro` (keeps IME service, activities, `CoroutineWorker`, Room, LiteRT, ML Kit).
+- **CI:** `.github/workflows/build-apk.yml` (manual `workflow_dispatch`): unit tests → ephemeral release keystore → `assembleDebug` + `assembleRelease` → `apksigner verify` + debuggable/testOnly grep → publish APKs to movable `apk-build` tag (orphan branch, force-updated).
+
+---
+
+## 11. Key Design Decisions & Trade-offs
+
+| Decision | Why | Trade-off accepted |
+|---|---|---|
+| Custom Canvas IME instead of Compose/ViewGroup | Deterministic sub-16 ms commits, zero-alloc draw, no Compose init in IME process | More manual layout/render code (`KeyboardLayoutManager`, `KeyRenderer`) |
+| Pure-JVM `:core`/`:language` | Fast JVM unit tests without Robolectric; enforces Fast-Path purity | Android APIs (e.g. `EditorInfo`) must be abstracted (`EditorSnapshot`, `InputController`) |
+| `StateFlow` caching + `ensureHydrated()` | Fast Path never does disk I/O; Direct-Boot safe | Brief window where defaults are served before hydration (mitigated by locked-device incognito) |
+| In-memory lexicons + n-grams instead of ML models for prediction/spell | <1 ms, offline, no download, predictable memory | Bounded vocabulary; OOV handled by phonetic beam search / SymSpell deletes |
+| Optional LiteRT/ML Kit behind `AiResult.Unavailable` | Graceful degradation when models/packs absent; no crashes | Summarization/translation unavailable until user downloads (by design) |
+| Manual DI via composition root | No reflection overhead at cold start; explicit wiring | More boilerplate than Hilt/Koin (acceptable at this scale) |
